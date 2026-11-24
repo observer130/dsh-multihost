@@ -764,10 +764,17 @@ try {
     if (!sessionOpened) problems.push('点开远端会话后中栏没有切到会话视图（20s）')
     const hydrated = await until(
       '远端会话正文',
-      // CSS Module 类名带语义前缀（`_markdown_1ypvv_5`），比构建期哈希稳定。
-      // 纯文本会话（例如只发了一句「回复 OK」）没有 markdown 节点，消息气泡也算数。
+      // 0.2.3 起会话正文由 `conversation.chat.node` 槽位挂载、CSS Module 类名是
+      // 构建期哈希（`HhqTxW_markdown` 之类），不能再靠类名语义匹配；数据属性稳定。
+      // 旧版本保留 markdown/message 类名兜底。
       () => page.evaluate(
-        () => document.querySelectorAll('[class*="markdown" i], [class*="message" i]').length > 0,
+        () => document.querySelectorAll([
+          '[data-slot="conversation.chat.node"]',
+          '[data-chat-flow-kind]',
+          '[data-chat-turn]',
+          '[class*="markdown" i]',
+          '[class*="message" i]',
+        ].join(',')).length > 0,
       ),
       20000,
     ).catch(() => false)

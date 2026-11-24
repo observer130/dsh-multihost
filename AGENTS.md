@@ -24,7 +24,7 @@
 | 项 | 值 |
 | --- | --- |
 | 宿主 | DSH Desktop（本机唯一安装）。实际版本用 `dsh --version` 现查；兼容范围只在 `package.json` 的 `engines.dsh`（`^0.2.1-rc.1`）声明。远端 Host 同为 0.2.x，0.2.1/0.2.2 的 RPC 差异已双路兼容 |
-| 自带运行时 | `/opt/dsh-desktop-linux-bin/resources/runtime` — Node 24.21.0 / pnpm 11.28.5 |
+| 自带运行时 | `/opt/dsh-desktop-linux-bin/resources/runtime` — Node 24.22.3 / pnpm 11.28.5 |
 | profile | `~/.dsh/profiles/desktop`，**由 Electron 独占**，CLI 无法管理 |
 | 限制 | agent shell 有 `ulimit -v 4GB`，不要从里面直接起 dsh 进程 |
 
@@ -58,8 +58,9 @@ curl -i -X POST -H 'Origin: http://evil' "http://127.0.0.1:<port>/dsh-peerbar/ap
 # 单测（纯函数：守卫 / 身份 / 信封 / 退避，不起 dsh）
 node --test test/*.test.js
 
-# 安全验收（打真实实例；不传参数会自动找端口）
-scripts/security-check.sh http://127.0.0.1:<port>
+# 安全验收（打真实实例；不传参数会自动找端口）。
+# 0.2.3 宿主默认要求登录，带启动 token 才能跑完整认证用例；不带 token 只跑匿名断言。
+scripts/security-check.sh 'http://127.0.0.1:<port>/?token=<token>'
 
 # 打包（本机无 pnpm）
 npm pack
@@ -104,12 +105,20 @@ docs/            意图.md / 架构.md / 插件开发规范.md / 远端终端.md
    （`workspaces.list.buildSnapshot` 追加组、`sessions.list.getSnapshot` 合并行），官方 UI 原样渲染。
    ⚠️ 不要退回影子替换：自绘树会丢官方菜单/拖拽/未读/派生面板，且每次宿主升级都要返工。
    影子替换下的一堆历史坑（子座位接不回来、`renderSlot` 注入失败）只留在 `docs/archive/`。
-2. 插件自己注册的 `ctx.webServer` 路由**没有任何认证**——dsh 的浏览器 cookie 与 Host/Origin 校验只覆盖 `/api`。同源/回环 guard 必须自己写。
+2. **0.2.3 起宿主给路由兜了第一层鉴权**：`ctx.webServer.register` / `registerUpgrade`
+   默认 `auth:'required'`（Host/Origin 栅栏 403 + 浏览器 cookie 401/503），匿名路由须显式
+   `auth:'anonymous'`（本项目只有 `/api/health`）。但 `engines.dsh` 仍覆盖 0.2.1，旧宿主上
+   `/dsh-peerbar/api/*` 是裸的——同源/回环 guard 必须一直自己写，0.2.3 上是第二层。
 3. `/api` 不是 REST：`POST /api/<namespace>/<method>` + `{ args }`，流式走 WS `/api/remote.mux`。
    插件自己的双工通道用 `ctx.webServer.registerUpgrade`（已核实，证据版本见插件规范 §12）；
    反向方向本插件是 WS 服务端，服务端帧**不得加掩码**。
 4. 客户端半必须是 `window.__ModuleLoader__.load({ id, factory(require) })`，**不能出现 `import`/`export`**；`react`、`react-dom`、`@deepseek-ai/dsh-client-ui-primitives` 是 baseline external，禁止打包进自己的 bundle。
 5. 宿主半依赖用静态 `export const inject = [...]`，不要手动等 service。
+6. 客户端半 patch `sessions.retain` / `retainScope` 前先看
+   `docs/插件开发规范.md` §13.19：0.2.3 起 `retainScope` 是
+   `(id, source, facets, connected)` 四参，合成 `retention.info` 必须带
+   `retainedFacets` / `connectionCount`，且只有 `source === 'mainView'` 才能抢主视图
+   （右栏 `sidebarView` 的 retain 也会进 patch，抢主视图会引发引用风暴）。
 
 写任何 dsh API 之前，先在本机 `@deepseek-ai/*` 包的 `README.zh.md` 或 `lib/*.js` 里核实，别凭记忆。
 
