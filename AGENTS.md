@@ -90,7 +90,7 @@ lib/peers.js     每 Host 的快照编排、调度与缓存
 lib/codes.js     错误码，前后端共用
 lib/client.js    客户端半：官方 store 投影 + 联邦写操作代理 + 远端会话 binding + settings.section
 test/            node:test 单测
-docs/            意图.md / 架构.md / 插件开发规范.md / 远端终端.md（现行）；
+docs/            意图.md / 架构.md / 插件开发规范.md / 远端终端.md / 发布流程.md（现行）；
                  README.md 是文档索引；archive/ 只放历史，不作为依据
 ```
 
@@ -152,6 +152,14 @@ export function apply(ctx) {
 - 正文只在「为什么」不明显时写，最多 3 行。
 - **不写**：绝对路径（`/home/...`）、主机名、令牌、会话 id；测试命令与通过条数；文件清单；复现步骤。
 - 示例：`fix(picker): 按输入框路径登记工作区`、`feat(federation): 子代理目录接入原生面板`。
+
+## 发布
+
+流程与 Release Notes 规范见 `docs/发布流程.md`，硬规则：
+
+- `master` 只接受 `dev` 的 `--no-ff` 合并，不直接提交；发布走 `release/v<version>` 短分支。
+- 版本号在同一个提交里同步 `package.json` 与 `package-lock.json`。
+- tag、Release 标题、`dist/RELEASE_NOTES-v<version>.md` 三处版本号一致；正文不加 H1。
 
 ## 自检闭环
 
