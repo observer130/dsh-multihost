@@ -31,7 +31,7 @@
 兼容性只有 `engines.dsh` 一处声明：文档不记宿主的具体版本号，常规升级（含 `-rc`）不产生文档改动，
 宿主版本现查即可。只有出现不兼容时才动这个范围，并同步引用它的那几处（README、本文件、插件规范文首）。
 
-装插件**只能走桌面版 UI**：侧栏「插件」→ 标题旁箭头 → 安装第三方插件 → 填 `/home/nwj/Projects/dsh-peerbar`。任何 `dsh plugin --profile desktop ...` 都会报 `profile "desktop" is managed exclusively by the Electron application`。
+装插件**只能走桌面版 UI**：侧栏「插件」→ 标题旁箭头 → 安装第三方插件 → 填 `/home/nwj/Projects/dsh-multihost`。任何 `dsh plugin --profile desktop ...` 都会报 `profile "desktop" is managed exclusively by the Electron application`。
 
 ## 命令
 
@@ -193,7 +193,7 @@ node scripts/panel-check.mjs        # 派生面板：远端文档预览 + 自动
 - **改完必须自己看图**（Read 图片），确认视觉与原生一致，再决定下一步。
 - 宿主半改动要重启 `dev-server.sh`；客户端改动刷新页面即可（脚本每次新开页面）。
 - `dev-server.sh` 每次启动会把测试 profile 的 `node_modules/dsh-multihost` 软链重指到**当前工作树**；
-  没有这一步，复制来的 profile 会去加载 `/home/nwj/Projects/dsh-peerbar`，自检绿了也没验证本次改动。
+  没有这一步，复制来的 profile 会去加载 `/home/nwj/Projects/dsh-multihost`，自检绿了也没验证本次改动。
 
 ## 边界
 
