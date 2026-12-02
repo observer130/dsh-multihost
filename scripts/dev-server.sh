@@ -59,7 +59,8 @@ LINK="$HOME_DIR/profiles/$PROFILE/node_modules/dsh-multihost"
 OLD_LINK="$HOME_DIR/profiles/$PROFILE/node_modules/dsh-peerbar"
 [ -L "$OLD_LINK" ] && rm -f "$OLD_LINK"
 if [ -L "$LINK" ] || [ -e "$LINK" ]; then
-  CURRENT="$(readlink -f "$LINK" 2>/dev/null || true)"
+  # 用原始链接值比较：旧链接可能经过兼容软链仍解析到同一目录，但它指的不是新路径。
+  CURRENT="$(readlink "$LINK" 2>/dev/null || true)"
   if [ "$CURRENT" != "$ROOT" ]; then
     echo "把测试 profile 的 dsh-multihost 重指到当前工作树：$ROOT" >&2
     ln -sfn "$ROOT" "$LINK"
