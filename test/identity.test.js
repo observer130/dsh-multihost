@@ -38,12 +38,12 @@ test('虚拟 ID 可往返，rawId 里允许冒号', () => {
   const id = virtualSessionId('h_1234abcd', 'sess:1')
   const parsed = parseVirtualId(id)
   assert.deepEqual(parsed, { hostId: 'h_1234abcd', kind: 'sess', rawId: 'sess:1' })
-  assert.equal(parseVirtualId('not-a-peerbar-id'), null)
+  assert.equal(parseVirtualId('not-a-multihost-id'), null)
 })
 
 test('workspaceName 取 basename，未知 cwd 有兜底', () => {
-  assert.equal(workspaceName('/home/nwj/Projects/dsh-peerbar'), 'dsh-peerbar')
-  assert.equal(workspaceName('/home/nwj/Projects/dsh-peerbar/'), 'dsh-peerbar')
+  assert.equal(workspaceName('/home/nwj/Projects/dsh-multihost'), 'dsh-multihost')
+  assert.equal(workspaceName('/home/nwj/Projects/dsh-multihost/'), 'dsh-multihost')
   assert.equal(workspaceName('(unknown)'), '(unknown)')
   assert.equal(workspaceName('/'), '/')
 })
@@ -66,7 +66,7 @@ test('groupSessions 按 cwd 分组并按活动时间排序', () => {
   assert.equal(groups[1].sessions[0].rawId, 's2')
   assert.equal(groups[1].sessions[0].running, true)
   assert.equal(groups[1].sessions[0].title, '二')
-  assert.equal(groups[1].id, 'peerbar:h_1:ws:/a')
+  assert.equal(groups[1].id, 'multihost:h_1:ws:/a')
 })
 
 test('groupSessions 把缺失 cwd 归到 (unknown)', () => {

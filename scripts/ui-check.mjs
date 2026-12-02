@@ -82,7 +82,7 @@ try {
     window.fetch = async (input, init) => {
       const url = typeof input === 'string' ? input : input?.url ?? ''
       const response = await original(input, init)
-      if (init && init.method === 'POST' && url.includes('/dsh-peerbar/api/')) {
+      if (init && init.method === 'POST' && url.includes('/dsh-multihost/api/')) {
         response
           .clone()
           .json()
@@ -109,7 +109,7 @@ try {
   })
   page.on('pageerror', (error) => consoleErrors.push(String(error)))
 
-  // 交付物卡片的两条按会话路由：远端会话必须走 /dsh-peerbar/api/asset 转发，
+  // 交付物卡片的两条按会话路由：远端会话必须走 /dsh-multihost/api/asset 转发，
   // 直接打本机 /api/changes.* 只会 404（卡片就不出现）。§10 用这两份记录断言。
   // 本机「添加工作区」的请求结果：桌面端走系统对话框后由官方
   // `workspace/create` 建行，用响应判定（行可能是已有的，重复跑不会新出现）。
@@ -127,7 +127,7 @@ try {
   const rpcCalls = []
   page.on('response', (response) => {
     const url = response.url()
-    if (url.includes('/dsh-peerbar/api/hosts/')) {
+    if (url.includes('/dsh-multihost/api/hosts/')) {
       let endpoint = ''
       try {
         endpoint = (response.request().postData() ?? '').match(/"endpoint":"([^"]+)"/)?.[1] ?? ''
@@ -137,7 +137,7 @@ try {
       if (endpoint) rpcCalls.push({ status: response.status(), endpoint })
       return
     }
-    if (url.includes('/dsh-peerbar/api/asset')) {
+    if (url.includes('/dsh-multihost/api/asset')) {
       let target = ''
       try {
         target = new URL(url).searchParams.get('path') ?? ''
@@ -155,10 +155,10 @@ try {
   const apiErrors = []
   page.on('response', async (response) => {
     const url = response.url()
-    if (!url.includes('/dsh-peerbar/') || response.status() < 400) return
-    // §11 会主动打一次 `/dsh-peerbar/api/schedule` 确认这条合并路由已下线，
+    if (!url.includes('/dsh-multihost/') || response.status() < 400) return
+    // §11 会主动打一次 `/dsh-multihost/api/schedule` 确认这条合并路由已下线，
     // 它的 404 是预期结果，不该混进失败证据里。
-    if (/\/dsh-peerbar\/api\/schedule$/.test(url)) return
+    if (/\/dsh-multihost\/api\/schedule$/.test(url)) return
     let body = ''
     try {
       body = (await response.text()).slice(0, 400)
@@ -178,12 +178,12 @@ try {
    * 从页面里读 Host 名单。
    *
    * 侧栏不再把「· 主机名」写进工作区标题（主机行已经承担了来源），所以归属
-   * 只能从 `data-row-key` 读：合成的行 key 是 `workspace:peerbar:<hostId>:…`，
+   * 只能从 `data-row-key` 读：合成的行 key 是 `workspace:multihost:<hostId>:…`，
    * 本机真工作区是 `workspace:<官方 id>`（不带前缀）。
    */
   const hosts = await page.evaluate(async () => {
     try {
-      const response = await fetch('/dsh-peerbar/api/state', { credentials: 'same-origin' })
+      const response = await fetch('/dsh-multihost/api/state', { credentials: 'same-origin' })
       const payload = await response.json()
       return (payload?.hosts ?? [])
         .filter((host) => typeof host?.hostId === 'string' && typeof host?.name === 'string' && host.name)
@@ -215,7 +215,7 @@ try {
       // 官方侧栏是扁平虚拟列表，会话行不一定嵌在 workspace 行内部。
       const hostBySession = new Map()
       try {
-        const state = await fetch('/dsh-peerbar/api/state', { credentials: 'same-origin' }).then((response) => response.json())
+        const state = await fetch('/dsh-multihost/api/state', { credentials: 'same-origin' }).then((response) => response.json())
         for (const host of state?.hosts ?? []) {
           for (const workspace of host.workspaces ?? []) {
             for (const session of workspace.sessions ?? []) {
@@ -234,7 +234,7 @@ try {
         const key = row.getAttribute('data-row-key') ?? ''
         const isGroup = key.startsWith('workspace:')
         // 主机根的 key 以 `:hostroot` 结尾（后面没有冒号），工作区/会话是 `:ws:`/`:sess:`
-        const match = /^(?:workspace|session):peerbar:([^:]+):(hostroot|ws|sess)(?::|$)/.exec(key)
+        const match = /^(?:workspace|session):multihost:([^:]+):(hostroot|ws|sess)(?::|$)/.exec(key)
         let hostId = match ? match[1] : null
         if (!isGroup && !hostId) {
           hostId = hostBySession.get(key.slice('session:'.length)) ?? null
@@ -435,7 +435,7 @@ try {
   await page.screenshot({ path: path.join(OUT, 'ui-1b-hosts-expanded.png') })
 
   if (localGroups.length === 0) problems.push('展开「本机」后没有本机工作区行')
-  if (remoteGroups.length === 0) problems.push('展开远端主机后没有远端工作区行（行 key 应以 workspace:peerbar:<hostId>:ws: 开头）')
+  if (remoteGroups.length === 0) problems.push('展开远端主机后没有远端工作区行（行 key 应以 workspace:multihost:<hostId>:ws: 开头）')
   if (first.childIndent.remote !== '12px') problems.push(`子工作区行缩进应为 12px，实际 ${first.childIndent.remote}`)
   if (first.childIndent.host !== '0px') problems.push(`主机行缩进应为 0px，实际 ${first.childIndent.host}`)
 
@@ -575,7 +575,7 @@ try {
   // 回归：按目录合成、又没有正式会话的空组不该出现（用户验收时撞到的「未分组」空组）
   const emptySynthetic = await page.evaluate(async () => {
     try {
-      const state = await fetch('/dsh-peerbar/api/state', { credentials: 'same-origin' }).then((response) => response.json())
+      const state = await fetch('/dsh-multihost/api/state', { credentials: 'same-origin' }).then((response) => response.json())
       const leaked = []
       for (const host of state?.hosts ?? []) {
         for (const workspace of host.workspaces ?? []) {
@@ -612,7 +612,7 @@ try {
           expanded: row.getAttribute('aria-expanded'),
         }))
         .filter((row) => {
-          const match = /^workspace:peerbar:([^:]+):ws:/.exec(row.key)
+          const match = /^workspace:multihost:([^:]+):ws:/.exec(row.key)
           return Boolean(match) && match[1] !== 'local'
         }),
     )
@@ -764,10 +764,17 @@ try {
     if (!sessionOpened) problems.push('点开远端会话后中栏没有切到会话视图（20s）')
     const hydrated = await until(
       '远端会话正文',
-      // CSS Module 类名带语义前缀（`_markdown_1ypvv_5`），比构建期哈希稳定。
-      // 纯文本会话（例如只发了一句「回复 OK」）没有 markdown 节点，消息气泡也算数。
+      // 0.2.3 起会话正文由 `conversation.chat.node` 槽位挂载、CSS Module 类名是
+      // 构建期哈希（`HhqTxW_markdown` 之类），不能再靠类名语义匹配；数据属性稳定。
+      // 旧版本保留 markdown/message 类名兜底。
       () => page.evaluate(
-        () => document.querySelectorAll('[class*="markdown" i], [class*="message" i]').length > 0,
+        () => document.querySelectorAll([
+          '[data-slot="conversation.chat.node"]',
+          '[data-chat-flow-kind]',
+          '[data-chat-turn]',
+          '[class*="markdown" i]',
+          '[class*="message" i]',
+        ].join(',')).length > 0,
       ),
       20000,
     ).catch(() => false)
@@ -790,10 +797,10 @@ try {
     if (targetSession.hostId) {
       const preset = await page.evaluate(
         async ([hostId, rawId]) => {
-          const response = await fetch(`/dsh-peerbar/api/hosts/${encodeURIComponent(hostId)}/rpc`, {
+          const response = await fetch(`/dsh-multihost/api/hosts/${encodeURIComponent(hostId)}/rpc`, {
             method: 'POST',
             credentials: 'same-origin',
-            headers: { 'content-type': 'application/json', 'x-dsh-peerbar-action': '1' },
+            headers: { 'content-type': 'application/json', 'x-dsh-multihost-action': '1' },
             body: JSON.stringify({ endpoint: 'session/projections', args: { request: { sessionId: rawId } } }),
           })
           const payload = await response.json().catch(() => null)
@@ -820,7 +827,7 @@ try {
       fs.rmSync(shimUriFile, { force: true })
       const rawId = targetSession.key.replace(/^session:/, '')
       const expected = await page.evaluate(async (id) => {
-        const state = await fetch('/dsh-peerbar/api/state', { credentials: 'same-origin' }).then((response) => response.json())
+        const state = await fetch('/dsh-multihost/api/state', { credentials: 'same-origin' }).then((response) => response.json())
         for (const host of state.hosts ?? []) {
           for (const workspace of host.workspaces ?? []) {
             if ((workspace.sessions ?? []).some((session) => session.rawId === id)) {
@@ -869,7 +876,7 @@ try {
       if (!headerMenu) problems.push('远端会话标题栏找不到「更多操作」按钮')
       if (headerMenu && !openWith) problems.push('标题栏菜单里找不到「在应用中打开」')
       if (openWith && !vscode) problems.push('「在应用中打开」子菜单里找不到 VS Code')
-      if (vscode && !call) problems.push('点 VS Code 后没有发出 /dsh-peerbar/api/open-vscode 请求')
+      if (vscode && !call) problems.push('点 VS Code 后没有发出 /dsh-multihost/api/open-vscode 请求')
       if (call && call.payload?.ok !== true) problems.push('open-vscode 响应不是 ok')
       if (!uri) problems.push('VS Code 项没有落到宿主半的 xdg-open shim')
       else if (!uri.startsWith('vscode://vscode-remote/ssh-remote+')) problems.push(`open-vscode URI 形状不对：${uri}`)
@@ -1021,7 +1028,7 @@ try {
         const readRunning = () =>
           page.evaluate(
             async ([hostId, sessionId]) => {
-              const payload = await fetch('/dsh-peerbar/api/state', { credentials: 'same-origin' }).then((response) => response.json())
+              const payload = await fetch('/dsh-multihost/api/state', { credentials: 'same-origin' }).then((response) => response.json())
               const host = (payload?.hosts ?? []).find((item) => item.hostId === hostId)
               const running = []
               for (const workspace of host?.workspaces ?? []) {
@@ -1031,7 +1038,7 @@ try {
               }
               return running
             },
-            [/^workspace:peerbar:([^:]+):ws:/.exec(firstRemoteKey)?.[1] ?? '', createdRawId],
+            [/^workspace:multihost:([^:]+):ws:/.exec(firstRemoteKey)?.[1] ?? '', createdRawId],
           )
         // 120s：远端模型忙（429 / 排队）时一句话也可能跑一分多钟，60s 会误判。
         const firstTurnIdle = await until('第一条回复结束', async () => (await readRunning()).length === 0, 120000).catch(
@@ -1106,13 +1113,13 @@ try {
           const cleanup = await page.evaluate(
             async ([sessionKey, groupKey]) => {
               const sessionId = sessionKey.replace(/^session:/, '')
-              const match = /^workspace:peerbar:([^:]+):ws:/.exec(groupKey ?? '')
+              const match = /^workspace:multihost:([^:]+):ws:/.exec(groupKey ?? '')
               const hostId = match?.[1]
               if (!hostId) return { hostId: null, ok: false }
-              const response = await fetch(`/dsh-peerbar/api/hosts/${encodeURIComponent(hostId)}/rpc`, {
+              const response = await fetch(`/dsh-multihost/api/hosts/${encodeURIComponent(hostId)}/rpc`, {
                 method: 'POST',
                 credentials: 'same-origin',
-                headers: { 'content-type': 'application/json', 'x-dsh-peerbar-action': '1' },
+                headers: { 'content-type': 'application/json', 'x-dsh-multihost-action': '1' },
                 body: JSON.stringify({
                   endpoint: 'workspace/archiveSession',
                   args: { request: { sessionId, stopActivity: true } },
@@ -1193,12 +1200,12 @@ try {
         const id = last?.payload?.value?.id
         const created = /"agentId":"([^"]+)"/.exec(last?.body ?? '')?.[1]
         if (!id || !created) return { ok: false, reason: '没有找到 terminal/create 的记录' }
-        const hostId = /^workspace:peerbar:([^:]+):ws:/.exec(groupKey ?? '')?.[1]
+        const hostId = /^workspace:multihost:([^:]+):ws:/.exec(groupKey ?? '')?.[1]
         if (!hostId) return { ok: false, reason: '没有解析出 hostId' }
-        const response = await fetch(`/dsh-peerbar/api/hosts/${encodeURIComponent(hostId)}/rpc`, {
+        const response = await fetch(`/dsh-multihost/api/hosts/${encodeURIComponent(hostId)}/rpc`, {
           method: 'POST',
           credentials: 'same-origin',
-          headers: { 'content-type': 'application/json', 'x-dsh-peerbar-action': '1' },
+          headers: { 'content-type': 'application/json', 'x-dsh-multihost-action': '1' },
           body: JSON.stringify({ endpoint: 'terminal/close', args: { agentId: created, id } }),
         })
         const payload = await response.json().catch(() => null)
@@ -1213,7 +1220,7 @@ try {
   // 只读远端历史，唯一的写入是解档/回档这条测试会话（与新建会话同级）。
   if (!QUICK) {
     const planTarget = await page.evaluate(async () => {
-      const state = await fetch('/dsh-peerbar/api/state', { credentials: 'same-origin' }).then((response) => response.json())
+      const state = await fetch('/dsh-multihost/api/state', { credentials: 'same-origin' }).then((response) => response.json())
       for (const host of state?.hosts ?? []) {
         for (const workspace of host.workspaces ?? []) {
           for (const session of workspace.sessions ?? []) {
@@ -1223,7 +1230,7 @@ try {
               hostName: host.name,
               rawId: session.rawId,
               title: session.title,
-              hostRowKey: `workspace:peerbar:${host.hostId}:hostroot`,
+              hostRowKey: `workspace:multihost:${host.hostId}:hostroot`,
               workspaceKey: `workspace:${workspace.id ?? ''}`,
               workspaceTitle: workspace.name ?? '未分组',
             }
@@ -1237,10 +1244,10 @@ try {
     const setArchived = (target, archived) =>
       page.evaluate(
         async ([hostId, sessionId, archive]) => {
-          const response = await fetch(`/dsh-peerbar/api/hosts/${encodeURIComponent(hostId)}/rpc`, {
+          const response = await fetch(`/dsh-multihost/api/hosts/${encodeURIComponent(hostId)}/rpc`, {
             method: 'POST',
             credentials: 'same-origin',
-            headers: { 'content-type': 'application/json', 'x-dsh-peerbar-action': '1' },
+            headers: { 'content-type': 'application/json', 'x-dsh-multihost-action': '1' },
             body: JSON.stringify({
               endpoint: archive ? 'workspace/archiveSession' : 'workspace/unarchiveSession',
               args: { request: { sessionId, ...(archive ? { stopActivity: true } : {}) } },
@@ -1350,9 +1357,10 @@ try {
   // 精确匹配，不靠标题文本）→ 用 `workspace/delete` 清掉。只注册/注销目录，
   // 不写任何文件。
   if (!QUICK) {
-    const candidates = ['/tmp', '/home/nwj/peerbar-ui-check']
+    // 末尾是更名前的夹具目录：远端可能还留着，做兜底。
+    const candidates = ['/tmp', '/home/nwj/multihost-ui-check', '/home/nwj/peerbar-ui-check']
     const target = await page.evaluate(async (paths) => {
-      const state = await fetch('/dsh-peerbar/api/state', { credentials: 'same-origin' }).then((response) => response.json())
+      const state = await fetch('/dsh-multihost/api/state', { credentials: 'same-origin' }).then((response) => response.json())
       for (const host of state?.hosts ?? []) {
         if (host.status !== 'online') continue
         const used = new Set((host.workspaces ?? []).map((workspace) => workspace.cwd))
@@ -1365,7 +1373,7 @@ try {
     // 登记前的工作区集合：万一对话框把别的目录登记了（历史 bug），清理能兜住。
     const workspacesBefore = await page.evaluate(async () => {
       try {
-        const state = await (await fetch('/dsh-peerbar/api/state', { credentials: 'same-origin' })).json()
+        const state = await (await fetch('/dsh-multihost/api/state', { credentials: 'same-origin' })).json()
         const map = {}
         for (const host of state?.hosts ?? []) {
           map[host.hostId] = (host.workspaces ?? [])
@@ -1380,7 +1388,7 @@ try {
 
     const findWorkspace = () =>
       page.evaluate(async ({ hostId, path }) => {
-        const state = await fetch('/dsh-peerbar/api/state', { credentials: 'same-origin' }).then((response) => response.json())
+        const state = await fetch('/dsh-multihost/api/state', { credentials: 'same-origin' }).then((response) => response.json())
         const host = (state?.hosts ?? []).find((entry) => entry.hostId === hostId)
         const workspace = (host?.workspaces ?? []).find((entry) => entry.cwd === path)
         return workspace
@@ -1404,21 +1412,25 @@ try {
       const found = await findWorkspace().catch(() => null)
       const extra = await page.evaluate(async (before) => {
         try {
-          const state = await (await fetch('/dsh-peerbar/api/state', { credentials: 'same-origin' })).json()
+          const state = await (await fetch('/dsh-multihost/api/state', { credentials: 'same-origin' })).json()
           const removed = []
           for (const host of state?.hosts ?? []) {
             const known = new Set((before[host.hostId] ?? []).map((workspace) => workspace.workspaceId))
             for (const workspace of host.workspaces ?? []) {
               if (typeof workspace.workspaceId !== 'string' || !workspace.workspaceId) continue
               if (known.has(workspace.workspaceId)) continue
-              if (workspace.cwd === '/tmp' || workspace.cwd === '/home/nwj/peerbar-ui-check') {
+              if (
+                workspace.cwd === '/tmp' ||
+                workspace.cwd === '/home/nwj/multihost-ui-check' ||
+                workspace.cwd === '/home/nwj/peerbar-ui-check'
+              ) {
                 removed.push({ cwd: workspace.cwd, skipped: '由目标清理处理' })
                 continue
               }
-              const response = await fetch(`/dsh-peerbar/api/hosts/${encodeURIComponent(host.hostId)}/rpc`, {
+              const response = await fetch(`/dsh-multihost/api/hosts/${encodeURIComponent(host.hostId)}/rpc`, {
                 method: 'POST',
                 credentials: 'same-origin',
-                headers: { 'content-type': 'application/json', 'x-dsh-peerbar-action': '1' },
+                headers: { 'content-type': 'application/json', 'x-dsh-multihost-action': '1' },
                 body: JSON.stringify({ endpoint: 'workspace/delete', args: { request: { workspaceId: workspace.workspaceId } } }),
               })
               const payload = await response.json().catch(() => null)
@@ -1436,10 +1448,10 @@ try {
       }
       if (!found?.workspaceId) return { ok: true, skipped: '没有登记（无需清理）', stray }
       const removed = await page.evaluate(async ({ hostId, workspaceId }) => {
-        const response = await fetch(`/dsh-peerbar/api/hosts/${encodeURIComponent(hostId)}/rpc`, {
+        const response = await fetch(`/dsh-multihost/api/hosts/${encodeURIComponent(hostId)}/rpc`, {
           method: 'POST',
           credentials: 'same-origin',
-          headers: { 'content-type': 'application/json', 'x-dsh-peerbar-action': '1' },
+          headers: { 'content-type': 'application/json', 'x-dsh-multihost-action': '1' },
           body: JSON.stringify({ endpoint: 'workspace/delete', args: { request: { workspaceId } } }),
         })
         const payload = await response.json().catch(() => null)
@@ -1598,7 +1610,7 @@ try {
   // 9d 设置页「远程主机」：没有侧栏块、没有排序按钮；「添加」开一个登记窗口。
   const probe = await page.evaluate(() => {
     const row = [...document.querySelectorAll('[data-row-key^="workspace:"]')].find((node) => {
-      const match = /^workspace:peerbar:([^:]+):ws:/.exec(node.getAttribute('data-row-key') ?? '')
+      const match = /^workspace:multihost:([^:]+):ws:/.exec(node.getAttribute('data-row-key') ?? '')
       return Boolean(match) && match[1] !== 'local' && node.getAttribute('aria-expanded') !== null
     })
     if (!row) return null
@@ -1616,8 +1628,8 @@ try {
     first.autoCollapsePersisted = persisted
     if (!persisted.hasKey) problems.push('展开远端组后官方没有把折叠状态写进 localStorage（迁移无法验证）')
     await page.evaluate(() => {
-      localStorage.removeItem('dsh-peerbar.collapsedRemote.v1')
-      localStorage.removeItem('dsh-peerbar.collapsedRemote.migrated.v1')
+      localStorage.removeItem('dsh-multihost.collapsedRemote.v1')
+      localStorage.removeItem('dsh-multihost.collapsedRemote.migrated.v1')
     })
     await page.reload({ waitUntil: 'networkidle2', timeout: 40000 })
     await until(
@@ -1648,7 +1660,7 @@ try {
       const rawId = selected?.getAttribute('data-row-key')?.replace(/^session:/, '') ?? null
       if (!rawId) return null
       try {
-        const state = await fetch('/dsh-peerbar/api/state', { credentials: 'same-origin' }).then((response) => response.json())
+        const state = await fetch('/dsh-multihost/api/state', { credentials: 'same-origin' }).then((response) => response.json())
         for (const host of state?.hosts ?? []) {
           for (const workspace of host.workspaces ?? []) {
             if ((workspace.sessions ?? []).some((session) => session.rawId === rawId)) return workspace.workspaceId ?? null
@@ -1659,7 +1671,7 @@ try {
       }
       return null
     })
-    const probeRawId = probe.workspaceId.replace(/^peerbar:[^:]+:ws:/, '')
+    const probeRawId = probe.workspaceId.replace(/^multihost:[^:]+:ws:/, '')
     const keepExpanded = currentWorkspaceId !== null && currentWorkspaceId === probeRawId
     const reCollapsed = keepExpanded ? probeState === 'true' : probeState === 'false'
     first.autoCollapseAfterReload = { probeState, currentWorkspaceId, keepExpanded, passed: reCollapsed }
@@ -1709,7 +1721,7 @@ try {
   await clickViewOption('按工作区')
   await sleep(2200)
   const flat = await page.evaluate(() => ({
-    flag: localStorage.getItem('dsh-peerbar.hostGroups.v2'),
+    flag: localStorage.getItem('dsh-multihost.hostGroups.v2'),
     rows: [...document.querySelectorAll('[data-row-key^="workspace:"]')].map((row) => ({
       key: row.getAttribute('data-row-key') ?? '',
       text: (row.innerText ?? '').replace(/\s+/g, ' ').trim(),
@@ -1725,7 +1737,7 @@ try {
   // 「未分组」桶只有存在可见会话（未归档且非空白）时才画。
   const stateWorkspaceCount = await page.evaluate(async () => {
     try {
-      const state = await (await fetch('/dsh-peerbar/api/state', { credentials: 'same-origin' })).json()
+      const state = await (await fetch('/dsh-multihost/api/state', { credentials: 'same-origin' })).json()
       let count = 0
       for (const host of state?.hosts ?? []) {
         if (host.status !== 'online') continue
@@ -1745,7 +1757,7 @@ try {
       return null
     }
   })
-  const flatRemoteAll = flat.rows.filter((row) => /^workspace:peerbar:[^:]+:ws:/.test(row.key) && !/:local:/.test(row.key))
+  const flatRemoteAll = flat.rows.filter((row) => /^workspace:multihost:[^:]+:ws:/.test(row.key) && !/:local:/.test(row.key))
   first.flatCounts = { rows: flat.rows.length, remote: flatRemoteAll.length, stateRemote: stateWorkspaceCount }
   if (typeof stateWorkspaceCount === 'number' && flatRemoteAll.length !== stateWorkspaceCount) {
     problems.push(`平铺后远端工作区行应为 ${stateWorkspaceCount}，实际 ${flatRemoteAll.length}`)
@@ -1765,7 +1777,7 @@ try {
   await clickViewOption('按工作区树')
   await sleep(2600)
   const regrouped = await page.evaluate(() => ({
-    flag: localStorage.getItem('dsh-peerbar.hostGroups.v2'),
+    flag: localStorage.getItem('dsh-multihost.hostGroups.v2'),
     hostRows: [...document.querySelectorAll('[data-row-key^="workspace:"]')]
       .filter((row) => (row.getAttribute('data-row-key') ?? '').endsWith(':hostroot'))
       .map((row) => (row.innerText ?? '').replace(/\s+/g, ' ').trim()),
@@ -1828,7 +1840,7 @@ try {
       })(),
       // 设置导航里我们那条：官方给的是齿轮，插件换成云（打标记 + CSS mask）
       navIcon: (() => {
-        const button = document.querySelector('[data-peerbar-section="peers"]')
+        const button = document.querySelector('[data-multihost-section="peers"]')
         if (!button) return null
         const svg = button.querySelector('svg')
         const before = getComputedStyle(button, '::before')
@@ -1838,7 +1850,7 @@ try {
           mask: (before.maskImage || before.webkitMaskImage || '').includes('svg'),
         }
       })(),
-      flag: localStorage.getItem('dsh-peerbar.hostGroups.v2'),
+      flag: localStorage.getItem('dsh-multihost.hostGroups.v2'),
     }
   })
   first.settingsPage = settingsPage
@@ -1863,7 +1875,7 @@ try {
     if (settingsPage.addBelowCards && !settingsPage.addBelowCards.alignedLeft) {
       problems.push('「添加」按钮没有和卡片左边缘对齐')
     }
-    if (!settingsPage.navIcon) problems.push('设置导航里找不到「远程主机」那条（data-peerbar-section 未标记）')
+    if (!settingsPage.navIcon) problems.push('设置导航里找不到「远程主机」那条（data-multihost-section 未标记）')
     else {
       if (settingsPage.navIcon.gearHidden !== true) problems.push('设置导航「远程主机」仍是齿轮图标（官方 svg 没有被隐藏）')
       if (!settingsPage.navIcon.mask) problems.push('设置导航「远程主机」没有换成云图标（::before 的 mask 缺失）')
@@ -1951,12 +1963,12 @@ try {
   // 10 远端会话的「已编辑 N 个文件」卡片（官方 ui-deliverables）
   //    卡片用普通 fetch 读 `/api/changes.summary?sessionId=…&seq=…`，摘要只存在
   //    记录它的那个 Host 进程里。联邦视图里那个会话属于远端，本机路由只能 404，
-  //    所以插件把它改写到 `/dsh-peerbar/api/asset` 转发。这里：
+  //    所以插件把它改写到 `/dsh-multihost/api/asset` 转发。这里：
   //      1) 找一条**真带 `workspace/changes` 宣告**的远端会话（没有就记 skipped）；
   //      2) 先确认远端摘要还活着（Host 重启就没了，那是既定行为，记 skipped）；
   //      3) 打开它，断言卡片出现、转发 200、没有任何直连 `/api/changes.*`。
   const changesFixture = await page.evaluate(async () => {
-    const state = await (await fetch('/dsh-peerbar/api/state', { credentials: 'same-origin' })).json()
+    const state = await (await fetch('/dsh-multihost/api/state', { credentials: 'same-origin' })).json()
     const candidates = []
     for (const host of state.hosts ?? []) {
       if (host.enabled !== true || host.status !== 'online') continue
@@ -1992,7 +2004,7 @@ try {
         try {
           const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:'
           const query = new URLSearchParams({ hostId: candidate.hostId, sessionId: candidate.sessionId })
-          socket = new WebSocket(`${scheme}//${location.host}/dsh-peerbar/api/follow?${query.toString()}`)
+          socket = new WebSocket(`${scheme}//${location.host}/dsh-multihost/api/follow?${query.toString()}`)
         } catch {
           finish(null)
           return
@@ -2037,9 +2049,9 @@ try {
   } else {
     const summaryProbe = await page.evaluate(async (fixture) => {
       const path = `/api/changes.summary?sessionId=${encodeURIComponent(fixture.sessionId)}&seq=${fixture.seq}`
-      const url = `/dsh-peerbar/api/asset?hostId=${encodeURIComponent(fixture.hostId)}&path=${encodeURIComponent(path)}`
+      const url = `/dsh-multihost/api/asset?hostId=${encodeURIComponent(fixture.hostId)}&path=${encodeURIComponent(path)}`
       const response = await fetch(url, { credentials: 'same-origin' })
-      return { status: response.status, upstream: response.headers.get('x-peerbar-upstream') }
+      return { status: response.status, upstream: response.headers.get('x-multihost-upstream') }
     }, changesFixture)
 
     if (summaryProbe.status !== 200) {
@@ -2056,7 +2068,7 @@ try {
         await sleep(700)
         return clicked
       }
-      const hostRowKey = `workspace:peerbar:${changesFixture.hostId}:hostroot`
+      const hostRowKey = `workspace:multihost:${changesFixture.hostId}:hostroot`
       if (!(await expandRow(hostRowKey))) problems.push('§10 找不到 owning Host 的主机行（无法展开工作区）')
       if (!(await expandRow(`workspace:${changesFixture.workspaceId}`))) {
         problems.push('§10 找不到该会话所在的工作区行（无法展开会话）')
@@ -2081,7 +2093,7 @@ try {
       await page.screenshot({ path: path.join(OUT, 'ui-11-changes-card.png') })
       const forwarded = assetProxies.filter((item) => item.status === 200 && item.target.startsWith('/api/changes.summary'))
       if (!cardShown) problems.push('远端会话没有渲染出「已编辑 N 个文件」卡片（摘要没转发成功？）')
-      if (forwarded.length === 0) problems.push('改动摘要没有走 /dsh-peerbar/api/asset 转发（仍是直连 /api/changes.summary）')
+      if (forwarded.length === 0) problems.push('改动摘要没有走 /dsh-multihost/api/asset 转发（仍是直连 /api/changes.summary）')
       // 只认「这条远端会话」的直连失败：本机会话的摘要随 Host 重启消失，
       // 那是官方的既定行为（卡片不出现），不是本节的回归。
       const directHits = directChanges.filter(
@@ -2171,12 +2183,12 @@ try {
       }
     })
     const mergedRoute = await page.evaluate(() =>
-      fetch('/dsh-peerbar/api/schedule', { credentials: 'same-origin' })
+      fetch('/dsh-multihost/api/schedule', { credentials: 'same-origin' })
         .then((response) => response.status)
         .catch(() => 0),
     )
     if (mergedRoute !== 404) {
-      problems.push(`插件仍在合并远端定时任务（/dsh-peerbar/api/schedule 返回 ${mergedRoute}，应为 404）`)
+      problems.push(`插件仍在合并远端定时任务（/dsh-multihost/api/schedule 返回 ${mergedRoute}，应为 404）`)
     }
 
     const opened = await page.evaluate(() => {

@@ -7,12 +7,17 @@ node_modules/
 # 开发文档（计划/待办/方案/spike）只保留在本地，不推远程
 docs/
 
+# 发布产物（Release Notes、打包文件）只留在本地
+dist/
+
 # 日志与临时产物
 *.log
 *.tgz
 .DS_Store
 
 # 本机数据：绝不提交令牌 / 缓存 / 证书
+dsh-multihost.json
+# 更名前的旧文件名，用户机器上可能还留着
 dsh-peerbar.json
 *-cache.json
 *.pem

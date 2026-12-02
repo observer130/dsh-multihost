@@ -1,14 +1,14 @@
 {
-  "name": "dsh-peerbar",
-  "version": "1.4.3",
-  "description": "把多台 dsh 聚合成一个前端：本机与各远端的工作区/会话混排在官方侧栏，点远端会话由官方中栏渲染、执行留在远端",
+  "name": "dsh-multihost",
+  "version": "0.1.0",
+  "description": "把多台 dsh 聚合成一个前端：本机与各远端的工作区/会话混排在官方侧栏，点远端会话由官方中栏渲染、执行留在远端；只做前端聚合，不启动也不管理远端后端",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/observer130/dsh-peerbar.git"
+    "url": "git+https://github.com/observer130/dsh-multihost.git"
   },
-  "homepage": "https://github.com/observer130/dsh-peerbar#readme",
+  "homepage": "https://github.com/observer130/dsh-multihost#readme",
   "bugs": {
-    "url": "https://github.com/observer130/dsh-peerbar/issues"
+    "url": "https://github.com/observer130/dsh-multihost/issues"
   },
   "type": "module",
   "main": "lib/index.js",
@@ -44,7 +44,8 @@
   "keywords": [
     "dsh",
     "dsh-plugin",
-    "deepseek-harness"
+    "deepseek-harness",
+    "remote-workspaces"
   ],
   "license": "MIT"
 }

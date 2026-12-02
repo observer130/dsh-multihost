@@ -12,20 +12,20 @@ import { loadClientModule } from './support/client-module.js'
 test('当前远端会话：keep 工作区组 + 父主机根', async () => {
   const { keepGroupsForCurrent } = await loadClientModule()
   const workspaces = [
-    { workspaceId: 'peerbar:h_1:ws:/a', __peerbarHostId: 'h_1', sessionIds: ['s1', 's2'] },
-    { workspaceId: 'peerbar:h_2:ws:/b', __peerbarHostId: 'h_2', sessionIds: ['s3'] },
+    { workspaceId: 'multihost:h_1:ws:/a', __multihostHostId: 'h_1', sessionIds: ['s1', 's2'] },
+    { workspaceId: 'multihost:h_2:ws:/b', __multihostHostId: 'h_2', sessionIds: ['s3'] },
   ]
   const keep = keepGroupsForCurrent(workspaces, 's2')
-  assert.deepEqual([...keep].sort(), ['peerbar:h_1:hostroot', 'peerbar:h_1:ws:/a'])
+  assert.deepEqual([...keep].sort(), ['multihost:h_1:hostroot', 'multihost:h_1:ws:/a'])
 })
 
 test('当前本机会话：keep 本机根', async () => {
   const { keepGroupsForCurrent } = await loadClientModule()
   const keep = keepGroupsForCurrent(
-    [{ workspaceId: 'peerbar:h_1:ws:/a', __peerbarHostId: 'h_1', sessionIds: ['remote'] }],
+    [{ workspaceId: 'multihost:h_1:ws:/a', __multihostHostId: 'h_1', sessionIds: ['remote'] }],
     'local-session',
   )
-  assert.deepEqual([...keep], ['peerbar:local:hostroot'])
+  assert.deepEqual([...keep], ['multihost:local:hostroot'])
 })
 
 test('没有当前会话：keep 为空', async () => {

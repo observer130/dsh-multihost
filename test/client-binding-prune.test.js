@@ -17,7 +17,7 @@ test('pruneStaleBindings 只释放已消失的会话', async () => {
     ['keep', { dispose: () => disposed.push('keep') }],
     ['gone', { dispose: () => disposed.push('gone') }],
   ])
-  const sessionsService = { __peerbarRegistry: registry }
+  const sessionsService = { __multihostRegistry: registry }
   const ctx = { get: (name) => (name === 'sessions' ? sessionsService : null) }
   const nextSessions = new Map([['keep', { id: 'keep' }]])
 

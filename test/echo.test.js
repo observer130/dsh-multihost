@@ -16,23 +16,23 @@ const HOST = 'h_1'
 function fixture() {
   return [
     {
-      id: 'peerbar:h_1:ws:/a',
+      id: 'multihost:h_1:ws:/a',
       name: 'alpha',
       cwd: '/a',
       workspaceId: 'ws-a',
       sessions: [
-        { id: 'peerbar:h_1:sess:s1', rawId: 's1', title: 'one', lastActivityAt: 10, running: false, blank: false, archived: false, pinned: false },
-        { id: 'peerbar:h_1:sess:s2', rawId: 's2', title: 'two', lastActivityAt: 20, running: false, blank: false, archived: false, pinned: true },
+        { id: 'multihost:h_1:sess:s1', rawId: 's1', title: 'one', lastActivityAt: 10, running: false, blank: false, archived: false, pinned: false },
+        { id: 'multihost:h_1:sess:s2', rawId: 's2', title: 'two', lastActivityAt: 20, running: false, blank: false, archived: false, pinned: true },
         // 已归档 + 运行中：用来验证「取消归档 / 停止」这两个反向操作
-        { id: 'peerbar:h_1:sess:s4', rawId: 's4', title: 'four', lastActivityAt: 5, running: true, blank: false, archived: true, pinned: false },
+        { id: 'multihost:h_1:sess:s4', rawId: 's4', title: 'four', lastActivityAt: 5, running: true, blank: false, archived: true, pinned: false },
       ],
     },
     {
-      id: 'peerbar:h_1:ws:/b',
+      id: 'multihost:h_1:ws:/b',
       name: 'beta',
       cwd: '/b',
       workspaceId: 'ws-b',
-      sessions: [{ id: 'peerbar:h_1:sess:s3', rawId: 's3', title: 'three', lastActivityAt: 30, running: false, blank: false, archived: false, pinned: false }],
+      sessions: [{ id: 'multihost:h_1:sess:s3', rawId: 's3', title: 'three', lastActivityAt: 30, running: false, blank: false, archived: false, pinned: false }],
     },
   ]
 }
@@ -88,7 +88,7 @@ test('新建会话插到目标工作区最前，且是空白态', () => {
   const created = row(next, 's9')
   assert.equal(created.blank, true)
   assert.equal(created.title, null)
-  assert.equal(created.id, `peerbar:${HOST}:sess:s9`)
+  assert.equal(created.id, `multihost:${HOST}:sess:s9`)
 })
 
 test('session/create 幂等（同一 id 重复回写不会插两行）', () => {
@@ -128,7 +128,7 @@ test('新建工作区：插到最前，带 workspaceId 与目录名', () => {
     workspace: { workspaceId: 'ws-c', path: '/c', title: 'charlie', sessionIds: [] },
   })
   assert.equal(next[0].workspaceId, 'ws-c')
-  assert.equal(next[0].id, `peerbar:${HOST}:ws:ws-c`, '虚拟 id 必须与 groupSessions 的 registry 模式一致')
+  assert.equal(next[0].id, `multihost:${HOST}:ws:ws-c`, '虚拟 id 必须与 groupSessions 的 registry 模式一致')
   assert.equal(next[0].name, 'charlie')
   assert.equal(next[0].cwd, '/c')
   assert.deepEqual(next[0].sessions, [])
