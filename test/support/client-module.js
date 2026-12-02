@@ -2,7 +2,7 @@
  * 在 Node 里加载浏览器半 bundle 的测试垫片。
  *
  * `lib/client.js` 顶层只做 `window.__ModuleLoader__.load({ factory })`；
- * 这里接住 factory，用最小 React stub 执行，取得 `__peerbarTest` 暴露的纯函数。
+ * 这里接住 factory，用最小 React stub 执行，取得 `__multihostTest` 暴露的纯函数。
  * 不执行 apply()，所以不会装 DOM/WS/store 补丁。
  */
 import assert from 'node:assert/strict'
@@ -22,7 +22,7 @@ export function loadClientModule() {
 
 async function loadOnce() {
   const previousWindow = globalThis.window
-  const previousFlag = globalThis.__PEERBAR_TEST__
+  const previousFlag = globalThis.__MULTIHOST_TEST__
   const previousWarn = console.warn
   let definition = null
 
@@ -33,7 +33,7 @@ async function loadOnce() {
       },
     },
   }
-  globalThis.__PEERBAR_TEST__ = true
+  globalThis.__MULTIHOST_TEST__ = true
   console.warn = () => {}
 
   try {
@@ -53,12 +53,12 @@ async function loadOnce() {
       throw new Error(`unexpected require: ${name}`)
     }
     const exported = definition.factory(fakeRequire)
-    assert.ok(exported.__peerbarTest, '测试环境没有暴露 __peerbarTest')
-    return exported.__peerbarTest
+    assert.ok(exported.__multihostTest, '测试环境没有暴露 __multihostTest')
+    return exported.__multihostTest
   } finally {
     globalThis.window = previousWindow
-    if (previousFlag === undefined) delete globalThis.__PEERBAR_TEST__
-    else globalThis.__PEERBAR_TEST__ = previousFlag
+    if (previousFlag === undefined) delete globalThis.__MULTIHOST_TEST__
+    else globalThis.__MULTIHOST_TEST__ = previousFlag
     console.warn = previousWarn
   }
 }

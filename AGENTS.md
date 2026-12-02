@@ -16,7 +16,7 @@
 - **本机数据不另拉一份**：本机行来自官方 store 本身，远端行只在读路径合并，避免同一会话两行。
 - **浏览器不直连远端**。所有跨机请求由宿主半发起（远端 cookie 是 host-only + `SameSite=Strict`，浏览器跨 origin 拿不到）。
 - **远端只提供数据，不提供 UI**。不加载远端插件 bundle，不把远端 slot 接进来。
-- **虚拟 ID 才是主键**：`peerbar:<hostId>:<kind>:<rawId>`。裸 `workspaceId`/`sessionId` 在不同 Host 间会撞。
+- **虚拟 ID 才是主键**：`multihost:<hostId>:<kind>:<rawId>`。裸 `workspaceId`/`sessionId` 在不同 Host 间会撞。
 - **各 Host 独立并发与退避**。单台失败不得让 `/state` 整体失败，也不得影响其他 Host。
 
 ## 环境
@@ -49,11 +49,11 @@ export DSH_DESKTOP_NODE_EXECUTABLE=/opt/dsh-desktop-linux-bin/deepseek-harness
 $RT/bin/node /opt/dsh-desktop-linux-bin/resources/app/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js --version
 
 $RT/bin/node /opt/dsh-desktop-linux-bin/resources/app/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js \
-  --profile web --dump-config | grep -A4 'dsh-peerbar'
+  --profile web --dump-config | grep -A4 'dsh-multihost'
 
 # 打自己的路由（端口随机：ss -ltnp | grep deepseek-harness，或页面 console 里读 location.origin）
-curl -i "http://127.0.0.1:<port>/dsh-peerbar/api/state"
-curl -i -X POST -H 'Origin: http://evil' "http://127.0.0.1:<port>/dsh-peerbar/api/hosts"   # 期望 403
+curl -i "http://127.0.0.1:<port>/dsh-multihost/api/state"
+curl -i -X POST -H 'Origin: http://evil' "http://127.0.0.1:<port>/dsh-multihost/api/hosts"   # 期望 403
 
 # 单测（纯函数：守卫 / 身份 / 信封 / 退避，不起 dsh）
 node --test test/*.test.js
@@ -108,7 +108,7 @@ docs/            意图.md / 架构.md / 插件开发规范.md / 远端终端.md
 2. **0.2.3 起宿主给路由兜了第一层鉴权**：`ctx.webServer.register` / `registerUpgrade`
    默认 `auth:'required'`（Host/Origin 栅栏 403 + 浏览器 cookie 401/503），匿名路由须显式
    `auth:'anonymous'`（本项目只有 `/api/health`）。但 `engines.dsh` 仍覆盖 0.2.1，旧宿主上
-   `/dsh-peerbar/api/*` 是裸的——同源/回环 guard 必须一直自己写，0.2.3 上是第二层。
+   `/dsh-multihost/api/*` 是裸的——同源/回环 guard 必须一直自己写，0.2.3 上是第二层。
 3. `/api` 不是 REST：`POST /api/<namespace>/<method>` + `{ args }`，流式走 WS `/api/remote.mux`。
    插件自己的双工通道用 `ctx.webServer.registerUpgrade`（已核实，证据版本见插件规范 §12）；
    反向方向本插件是 WS 服务端，服务端帧**不得加掩码**。
@@ -127,7 +127,7 @@ docs/            意图.md / 架构.md / 插件开发规范.md / 远端终端.md
 - ESM，`node:` 前缀导入内置模块；两空格缩进；单引号；保留分号。
 - 侧栏是官方 UI，样式一律用 `--dsw-*` token；设置页/自绘组件用 `dshp-*` 类名，**禁止复制** `koUx-W_*` / `hP3ldq_*` 这类官方构建期哈希类名。
 - 零第三方依赖是目标。要 cookie jar 就写二十行，不拉 `tough-cookie`；新增依赖必须先问。
-- 宿主半日志只用 `ctx.logger`，前缀 `[peerbar]`；客户端半没有 `ctx.logger`，用 `console.info/warn/error`。两半都禁止 `console.log`。
+- 宿主半日志只用 `ctx.logger`，前缀 `[multihost]`；客户端半没有 `ctx.logger`，用 `console.info/warn/error`。两半都禁止 `console.log`。
 - 面向用户的文案走 `ctx.locale.register(ns, { zh, en })`，不把中文硬编码进渲染函数。
 - 错误码集中在 `lib/codes.js`，前后端共用；响应统一 `{ ok: false, code, message, hostId? }`。
 - 凡不同部署可能取不同值的，都做成 `Config` 字段（Schemastery schema，默认值写在 schema 里）。
@@ -140,9 +140,9 @@ export const inject = ['webServer']
 export function apply(ctx) {
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
-    path: '/dsh-peerbar/api/state',
+    path: '/dsh-multihost/api/state',
     handler: (req, res) => handleState(ctx, req, res),
-  }), 'peerbar: state route')
+  }), 'multihost: state route')
 }
 ```
 
@@ -182,7 +182,7 @@ node scripts/panel-check.mjs        # 派生面板：远端文档预览 + 自动
   不会真的弹 VS Code。
 
 - 测试 profile 需要登录态/远端凭据时，从 `~/.dsh` 复制 `.credentials.yaml`、
-  `dsh-peerbar.json`、`*-cache.json`（以及需要的 `sessions/`、`storages/`）到隔离 `DSH_HOME`；
+  `dsh-multihost.json`、`*-cache.json`（以及需要的 `sessions/`、`storages/`）到隔离 `DSH_HOME`；
   这些文件不得入库，也不要把 token 写进日志或结论。
 - 测试 profile 若与本机运行中的 GUI 争端口，移除会抢端口的 bundle（例如 `billion-context`），
   不要停用户正在用的实例。
@@ -192,7 +192,7 @@ node scripts/panel-check.mjs        # 派生面板：远端文档预览 + 自动
 - 断言包含：工作区行 / 会话行数量、会话行缩进、远端标签、正文消息数、console error 必须为 0。
 - **改完必须自己看图**（Read 图片），确认视觉与原生一致，再决定下一步。
 - 宿主半改动要重启 `dev-server.sh`；客户端改动刷新页面即可（脚本每次新开页面）。
-- `dev-server.sh` 每次启动会把测试 profile 的 `node_modules/dsh-peerbar` 软链重指到**当前工作树**；
+- `dev-server.sh` 每次启动会把测试 profile 的 `node_modules/dsh-multihost` 软链重指到**当前工作树**；
   没有这一步，复制来的 profile 会去加载 `/home/nwj/Projects/dsh-peerbar`，自检绿了也没验证本次改动。
 
 ## 边界
@@ -213,7 +213,7 @@ node scripts/panel-check.mjs        # 派生面板：远端文档预览 + 自动
 
 **绝不**
 
-- 提交令牌、cookie、证书私钥（`.gitignore` 已挡住 `dsh-peerbar.json`、`*-cache.json`、`*.pem`、`*.key`，别用 `-f` 绕过）。
+- 提交令牌、cookie、证书私钥（`.gitignore` 已挡住 `dsh-multihost.json`、`*-cache.json`、`*.pem`、`*.key`，别用 `-f` 绕过）。
 - 把令牌写进日志、错误 message 或任何响应体。
 - 做白名单外的转发、任意 WS 帧转发。
 - 任何跨机写操作——**只有用户显式触发时例外**：
