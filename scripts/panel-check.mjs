@@ -58,14 +58,14 @@ try {
 
   // 找一条带交付物、且在侧栏可见的远端会话
   const candidates = await page.evaluate(async () => {
-    const state = await (await fetch('/dsh-peerbar/api/state', { credentials: 'same-origin' })).json()
+    const state = await (await fetch('/dsh-multihost/api/state', { credentials: 'same-origin' })).json()
     const hosts = (state.hosts ?? []).filter((host) => host.status === 'online')
     const found = []
     for (const host of hosts) {
       for (const workspace of host.workspaces ?? []) {
         for (const session of (workspace.sessions ?? []).slice(0, 8)) {
           if (session.archived === true || !session.title) continue
-          const url = `/dsh-peerbar/api/session?hostId=${encodeURIComponent(host.hostId)}&id=${encodeURIComponent(session.rawId)}&limit=200&raw=1`
+          const url = `/dsh-multihost/api/session?hostId=${encodeURIComponent(host.hostId)}&id=${encodeURIComponent(session.rawId)}&limit=200&raw=1`
           const raw = await (await fetch(url, { credentials: 'same-origin' })).json()
           const hasDeliverable = (raw.records ?? []).some((record) => record.event?.type === 'deliverables/presented')
           if (hasDeliverable) {
@@ -91,10 +91,10 @@ try {
     page
       .evaluate(
         async ([hostId, sessionId, path]) => {
-          const response = await fetch(`/dsh-peerbar/api/hosts/${encodeURIComponent(hostId)}/rpc`, {
+          const response = await fetch(`/dsh-multihost/api/hosts/${encodeURIComponent(hostId)}/rpc`, {
             method: 'POST',
             credentials: 'same-origin',
-            headers: { 'content-type': 'application/json', 'x-dsh-peerbar-action': '1' },
+            headers: { 'content-type': 'application/json', 'x-dsh-multihost-action': '1' },
             body: JSON.stringify({ endpoint: 'workspaceFiles/stat', args: { workspaceFileScopeId: sessionId, path } }),
           })
           const payload = await response.json().catch(() => null)
@@ -249,7 +249,7 @@ try {
   // 子代理目录 + 后台任务：远端会话标题栏的「N 个子智能体」必须像原生一样
   // 给出标题/用量/耗时，点一行要能打开子会话；「N 个后台任务」也要在。
   const subFixture = await page.evaluate(async () => {
-    const state = await (await fetch('/dsh-peerbar/api/state', { credentials: 'same-origin' })).json()
+    const state = await (await fetch('/dsh-multihost/api/state', { credentials: 'same-origin' })).json()
     for (const host of state.hosts ?? []) {
       if (host.status !== 'online') continue
       const byParent = new Map()

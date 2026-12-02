@@ -21,7 +21,7 @@ test('白名单之外的路径一律拒绝', () => {
     '/api/present.open?sessionId=session-abc&seq=12&index=0',
     '/api/session/prompt',
     '/api/changes.summary.evil',
-    '/dsh-peerbar/api/state',
+    '/dsh-multihost/api/state',
     '/api/changes.summaryX',
   ]) {
     const result = readAssetTarget(raw)

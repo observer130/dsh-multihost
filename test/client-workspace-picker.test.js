@@ -10,22 +10,22 @@ import test from 'node:test'
 import { loadClientModule } from './support/client-module.js'
 
 const localRoot = {
-  workspaceId: 'peerbar:local:hostroot',
+  workspaceId: 'multihost:local:hostroot',
   title: '本机',
-  __peerbarLocalRoot: true,
-  __peerbarHostId: 'local',
+  __multihostLocalRoot: true,
+  __multihostHostId: 'local',
 }
 const localWorkspace = { workspaceId: 'local-ws', title: '本地项目' }
 const remoteWorkspace = {
-  workspaceId: 'peerbar:nv50:ws:/data2/nwj/meeting_eval',
+  workspaceId: 'multihost:nv50:ws:/data2/nwj/meeting_eval',
   title: 'meeting_eval',
-  __peerbarHostId: 'nv50',
+  __multihostHostId: 'nv50',
 }
 const remoteRoot = {
-  workspaceId: 'peerbar:nv50:hostroot',
+  workspaceId: 'multihost:nv50:hostroot',
   title: 'nv50',
-  __peerbarHostId: 'nv50',
-  __peerbarHostRoot: true,
+  __multihostHostId: 'nv50',
+  __multihostHostRoot: true,
 }
 
 test('主机根不进入可选行，工作区按主机归组且标题在前', async () => {
@@ -41,10 +41,10 @@ test('主机根不进入可选行，工作区按主机归组且标题在前', as
   )
   assert.deepEqual(groups[0].rows.map((row) => row.workspaceId), ['local-ws'])
   assert.deepEqual(groups[1].rows.map((row) => row.workspaceId), [
-    'peerbar:nv50:ws:/data2/nwj/meeting_eval',
+    'multihost:nv50:ws:/data2/nwj/meeting_eval',
   ])
   const all = groups.flatMap((group) => group.rows)
-  assert.ok(all.every((row) => !row.__peerbarHostRoot && !row.__peerbarLocalRoot))
+  assert.ok(all.every((row) => !row.__multihostHostRoot && !row.__multihostLocalRoot))
 })
 
 test('没有 hostroot 时仍按 hostId 分组，不会把主机行混进工作区', async () => {
@@ -54,7 +54,7 @@ test('没有 hostroot 时仍按 hostId 分组，不会把主机行混进工作�
     groups.map((group) => [group.title, group.rows.map((row) => row.workspaceId)]),
     [
       ['本机', ['local-ws']],
-      ['nv50', ['peerbar:nv50:ws:/data2/nwj/meeting_eval']],
+      ['nv50', ['multihost:nv50:ws:/data2/nwj/meeting_eval']],
     ],
   )
 })
@@ -66,7 +66,7 @@ test('平铺模式退回单组，且依然剔除 hostroot', async () => {
   assert.equal(groups[0].title, '')
   assert.deepEqual(groups[0].rows.map((row) => row.workspaceId), [
     'local-ws',
-    'peerbar:nv50:ws:/data2/nwj/meeting_eval',
+    'multihost:nv50:ws:/data2/nwj/meeting_eval',
   ])
 })
 

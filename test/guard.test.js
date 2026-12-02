@@ -48,7 +48,7 @@ test('Host 头不是回环也拒（防 DNS rebinding）', () => {
 test('跨源 Origin 拒', () => {
   const result = checkRequest(
     req({ method: 'POST', headers: { host: '127.0.0.1:3080', origin: 'http://evil' } }),
-    { methods: ['POST'], requireJson: true, actionHeader: 'x-dsh-peerbar-action' },
+    { methods: ['POST'], requireJson: true, actionHeader: 'x-dsh-multihost-action' },
   )
   assert.equal(result.ok, false)
   assert.equal(result.reason, 'cross-origin')
@@ -57,7 +57,7 @@ test('跨源 Origin 拒', () => {
 test('同源 Origin 放行（缺 JSON 时继续报下一个问题）', () => {
   const result = checkRequest(
     req({ method: 'POST', headers: { host: '127.0.0.1:3080', origin: 'http://127.0.0.1:3080' } }),
-    { methods: ['POST'], requireJson: true, actionHeader: 'x-dsh-peerbar-action' },
+    { methods: ['POST'], requireJson: true, actionHeader: 'x-dsh-multihost-action' },
   )
   assert.equal(result.ok, false)
   assert.equal(result.reason, 'json-required')
@@ -77,22 +77,22 @@ test('变更类要求 JSON 与自定义头', () => {
   const noJson = checkRequest(req({ method: 'POST', headers: base }), {
     methods: ['POST'],
     requireJson: true,
-    actionHeader: 'x-dsh-peerbar-action',
+    actionHeader: 'x-dsh-multihost-action',
   })
   assert.equal(noJson.reason, 'json-required')
 
   const noAction = checkRequest(
     req({ method: 'POST', headers: { ...base, 'content-type': 'application/json' } }),
-    { methods: ['POST'], requireJson: true, actionHeader: 'x-dsh-peerbar-action' },
+    { methods: ['POST'], requireJson: true, actionHeader: 'x-dsh-multihost-action' },
   )
   assert.equal(noAction.reason, 'action-header-required')
 
   const ok = checkRequest(
     req({
       method: 'POST',
-      headers: { ...base, 'content-type': 'application/json', 'x-dsh-peerbar-action': '1' },
+      headers: { ...base, 'content-type': 'application/json', 'x-dsh-multihost-action': '1' },
     }),
-    { methods: ['POST'], requireJson: true, actionHeader: 'x-dsh-peerbar-action' },
+    { methods: ['POST'], requireJson: true, actionHeader: 'x-dsh-multihost-action' },
   )
   assert.deepEqual(ok, { ok: true })
 })
@@ -105,10 +105,10 @@ test('没有 body 的 DELETE 只要带齐头部就放行（请求头不依赖 bo
         host: '127.0.0.1:3080',
         origin: 'http://127.0.0.1:3080',
         'content-type': 'application/json',
-        'x-dsh-peerbar-action': '1',
+        'x-dsh-multihost-action': '1',
       },
     }),
-    { methods: ['POST', 'PATCH', 'DELETE'], requireJson: true, actionHeader: 'x-dsh-peerbar-action' },
+    { methods: ['POST', 'PATCH', 'DELETE'], requireJson: true, actionHeader: 'x-dsh-multihost-action' },
   )
   assert.deepEqual(result, { ok: true })
 })
