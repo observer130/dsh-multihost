@@ -81,7 +81,7 @@ lib/remote.js    令牌换 cookie、RPC 信封、session/list、分页、错误�
 lib/rpc.js       远端 RPC 白名单（/hosts/<id>/rpc 只放行这张表）
 lib/stream.js    Remote 流通道：workspace/follow 归档集、workspaceFiles/changes（SSE）、
                  双工 terminal/attach（send/close）、session/control 控制流、session/follow 历史流
-lib/control.js   session/control 单向 WS 桥（计划/提问投影）
+lib/control.js   session/control + sessionStatus/follow 只读 WS 桥（投影/已读状态）
 lib/follow.js    session/follow 单向 WS 桥（计划预览的 opening snapshot）
 lib/jobs.js      job/list + job/follow 单向 WS 桥（后台任务名册/输出，只读）
 lib/terminal.js  远端终端 WS 代理：浏览器 ↔ 本机 ↔ 远端 mux，端点白名单 + 帧转发
