@@ -13,6 +13,14 @@ test('白名单放行已知端点', () => {
     'session/selectModel',
     'session/modelCatalog',
     'agentTeams/setEnabled', // 模型菜单的团队协作开关（用户亲手切换）
+    'goals/get', // 远端 goal 条带：读激活状态
+    'goals/edit', // 用户亲手编辑目标
+    'goals/pause',
+    'goals/resume',
+    'goals/clear',
+    'actionCards/act', // 「暂不需要」/卡片动作（用户亲手点）
+    'subagents/selectModelByUser', // 子代理模型选择（用户亲手选）
+    'sessionFeedback/record', // 会话级反馈（用户亲手提交）
     'session/attachment', // 只读：远端消息里的图片按 attachmentId 取字节
     'workspace/rename',
     'workspace/delete',
