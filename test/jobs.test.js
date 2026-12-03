@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { buildJobsRequest } from '../lib/jobs.js'
+import { buildJobsRequest, remoteSessionId } from '../lib/jobs.js'
 
 /**
  * 后台任务桥只放行两个只读流端点：名册（`job/list`）与单个任务的观察
@@ -19,6 +19,17 @@ test('job/list：只认 sessionId', () => {
 test('job/list：缺 sessionId 拒绝', () => {
   assert.equal(buildJobsRequest(new URLSearchParams('endpoint=job/list')), null)
   assert.equal(buildJobsRequest(new URLSearchParams('endpoint=job/list&sessionId=')), null)
+})
+
+test('联邦虚拟会话 id 会剥成远端裸 id', () => {
+  assert.equal(remoteSessionId('multihost:h_1:sess:session-a'), 'session-a')
+  assert.equal(remoteSessionId('session-a'), 'session-a')
+  assert.equal(remoteSessionId('multihost:h_1:ws:ws-a'), 'multihost:h_1:ws:ws-a')
+  assert.equal(remoteSessionId(''), null)
+  assert.deepEqual(
+    buildJobsRequest(new URLSearchParams('endpoint=job/list&sessionId=multihost:h_1:sess:session-a')),
+    { endpoint: 'job/list', payload: { request: { sessionId: 'session-a' } } },
+  )
 })
 
 test('job/follow：jobId 必填，sessionId 与 from 可选', () => {

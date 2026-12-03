@@ -21,6 +21,7 @@ test('白名单放行已知端点', () => {
     'actionCards/act', // 「暂不需要」/卡片动作（用户亲手点）
     'subagents/selectModelByUser', // 子代理模型选择（用户亲手选）
     'sessionFeedback/record', // 会话级反馈（用户亲手提交）
+    'sessionStatus/mark', // 远端会话已读/未读（用户右键标记）
     'session/attachment', // 只读：远端消息里的图片按 attachmentId 取字节
     'workspace/rename',
     'workspace/delete',

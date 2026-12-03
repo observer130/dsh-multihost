@@ -212,6 +212,7 @@ test('白名单里的每个端点都要有明确归属（回写 or 已知无需�
     'actionCards/act',
     'subagents/selectModelByUser',
     'sessionFeedback/record',
+    'sessionStatus/mark',
     // 会话投影：只读，供子代理目录 / plan 状态使用
     'session/projections',
     // 会话历史翻页：只读，结果只进右侧栏计划页签

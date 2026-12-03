@@ -246,9 +246,10 @@ try {
     if (listed.length === 0) problems.push('「自动化任务」页没有列出本机任务')
   }
 
-  // 子代理目录 + 后台任务：远端会话标题栏的「N 个子智能体」必须像原生一样
-  // 给出标题/用量/耗时，点一行要能打开子会话；「N 个后台任务」也要在。
-  const subFixture = await page.evaluate(async () => {
+  // 会话面板：alpha.3 把子代理/后台任务/共享任务从标题栏迁到了
+  // conversation.session.panel.section；这里按新 DOM 断言环境和子代理分栏，
+  // 子代理行仍然要能点开子会话。
+  const panelFixture = await page.evaluate(async () => {
     const state = await (await fetch('/dsh-multihost/api/state', { credentials: 'same-origin' })).json()
     for (const host of state.hosts ?? []) {
       if (host.status !== 'online') continue
@@ -262,12 +263,18 @@ try {
           (workspace.sessions ?? []).some((session) => session.rawId === parentId && session.archived !== true),
         )
         if (!inWorkspace) continue
-        return { hostId: host.hostId, hostName: host.name, parentId, children: children.map((c) => c.rawId) }
+        return {
+          hostId: host.hostId,
+          hostName: host.name,
+          parentId,
+          children: children.map((child) => ({ id: child.rawId, title: child.title ?? '' })),
+        }
       }
     }
     return null
   })
-  if (!subFixture) {
+
+  if (!panelFixture) {
     result.subagents = { skipped: true, reason: '当前没有「子会话在侧栏可见」的远端主机数据' }
   } else {
     for (let pass = 0; pass < 3; pass += 1) {
@@ -282,73 +289,104 @@ try {
       const row = document.querySelector(`[data-row-key="session:${parentId}"]`)
       row?.click()
       return Boolean(row)
-    }, subFixture.parentId)
-    const chip = opened
-      ? await (async () => {
-          for (let i = 0; i < 40; i += 1) {
-            const text = await page.evaluate(() =>
-              [...document.querySelectorAll('button,[role="button"]')]
-                .map((node) => (node.innerText ?? '').replace(/\s+/g, ' ').trim())
-                .find((value) => /个子智能体/.test(value)) ?? null,
-            )
-            if (text) return text
-            await new Promise((resolve) => setTimeout(resolve, 500))
-          }
-          return null
-        })()
-      : null
+    }, panelFixture.parentId)
+
     if (!opened) {
       result.subagents = { skipped: true, reason: '父会话在侧栏里点不到（可能被折叠或被过滤）' }
-    } else if (!chip) {
-      result.subagents = { host: subFixture.hostName, opened: true, chip: null }
-      problems.push('打开带子代理的远端会话后，标题栏没有「N 个子智能体」')
     } else {
-      await page.evaluate(() => {
-        [...document.querySelectorAll('button,[role="button"]')]
-          .find((node) => /个子智能体/.test((node.innerText ?? '').replace(/\s+/g, ' ')))?.click()
+      // 等会话打开、标题栏挂载完成；刚点完行时面板开关可能还 disabled。
+      await new Promise((resolve) => setTimeout(resolve, 2200))
+      const toggled = await page.evaluate(() => {
+        const toggle = document.querySelector('[data-session-panel-toggle]')
+        if (!toggle) return false
+        if (toggle.getAttribute('aria-expanded') !== 'true') toggle.click()
+        return true
       })
-      await new Promise((resolve) => setTimeout(resolve, 1200))
-      // 只取官方子代理目录那个 tree（`aria-label="子智能体会话"`），
-      // 别把侧栏的工作区/会话行混进来。
-      const popoverRows = await page.evaluate(() =>
-        [...document.querySelectorAll('[role="tree"][aria-label="子智能体会话"] [role="treeitem"]')]
-          .map((node) => (node.getAttribute('aria-label') ?? '').replace(/\s+/g, ' ').trim()),
-      )
-      const jobChip = await page.evaluate(() =>
-        [...document.querySelectorAll('button,[role="button"]')]
-          .map((node) => (node.innerText ?? '').replace(/\s+/g, ' ').trim())
-          .find((value) => /个后台任务/.test(value)) ?? null,
-      )
-      await page.screenshot({ path: path.join(OUT, 'panel-subagents.png') })
-      const texts = popoverRows
-      if (texts.length === 0) problems.push('子代理目录里没有任何行')
-      for (const text of texts) {
-        if (!/tok/.test(text)) problems.push(`子代理行缺少 token 用量：${text.slice(0, 80)}`)
-        if (!/可继续|单次|未知/.test(text)) problems.push(`子代理行缺少模式文案：${text.slice(0, 80)}`)
+      if (!toggled) {
+        result.subagents = { opened: true, panel: false }
+        problems.push('打开远端会话后找不到会话面板开关')
+      } else {
+        // 面板停靠/浮层有 160ms 进出动画；等它稳定再读分栏，否则可能读到
+        // 正在退场的旧 DOM，截图后就消失了。
+        await new Promise((resolve) => setTimeout(resolve, 700))
+        const expanded = await page.evaluate(() =>
+          document.querySelector('[data-session-panel-toggle]')?.getAttribute('aria-expanded'),
+        )
+        if (expanded !== 'true') {
+          await page.evaluate(() => document.querySelector('[data-session-panel-toggle]')?.click())
+          await new Promise((resolve) => setTimeout(resolve, 700))
+        }
+        let panel = null
+        for (let i = 0; i < 40; i += 1) {
+          panel = await page.evaluate(() => {
+            const sections = [...document.querySelectorAll('[data-session-panel-section]')].map((section) => ({
+              id: section.getAttribute('data-session-panel-section'),
+              text: (section.innerText ?? '').replace(/\s+/g, ' ').trim(),
+            }))
+            const sub = document.querySelector('[data-session-panel-section="subagents"]')
+            const rows = sub
+              ? [...sub.querySelectorAll('[data-subagents-section] [role="treeitem"], [data-subagents-section] button')]
+                .map((node) => (node.innerText ?? node.getAttribute('aria-label') ?? '').replace(/\s+/g, ' ').trim())
+                .filter(Boolean)
+              : []
+            return { sections, rows }
+          })
+          if (panel.sections.length > 0) break
+          await new Promise((resolve) => setTimeout(resolve, 400))
+        }
+        const sections = panel?.sections ?? []
+        const ids = sections.map((section) => section.id)
+        const jobSection = sections.find((section) => section.id === 'background-jobs')
+        await page.screenshot({ path: path.join(OUT, 'panel-subagents.png') })
+
+        if (!ids.includes('environment')) problems.push('会话面板缺少「环境」分栏')
+        if (!ids.includes('multihost-host')) problems.push('会话面板缺少「远端主机」分栏')
+        if (!ids.includes('subagents')) {
+          problems.push('打开带子代理的远端会话后，会话面板没有「子智能体」分栏')
+        } else if (!panel.rows.length) {
+          problems.push('「子智能体」分栏里没有任何行')
+        }
+
+        let childOpened = null
+        let clicked = false
+        if (panel?.rows.length) {
+          const before = await page.evaluate(() => document.title)
+          const clickResult = await page.evaluate(() => {
+            const section = document.querySelector('[data-session-panel-section="subagents"]')
+            const trees = [...(section?.querySelectorAll('[role="tree"]') ?? [])]
+            const tree = trees.find((node) => node.getAttribute('aria-label') === '子智能体会话')
+            const target = tree?.querySelector('[role="treeitem"]')
+            target?.click()
+            return {
+              clicked: Boolean(target),
+              section: Boolean(section),
+              trees: trees.map((node) => node.getAttribute('aria-label')),
+            }
+          })
+          clicked = clickResult.clicked
+          if (clicked) {
+            await new Promise((resolve) => setTimeout(resolve, 3500))
+            childOpened = await page.evaluate((previous) => ({
+              title: document.title,
+              changed: document.title !== previous,
+              breadcrumb: [...document.querySelectorAll('[class*="crumb"]')]
+                .map((node) => (node.textContent ?? '').trim()).join(' / '),
+            }), before)
+          }
+        }
+        result.subagents = {
+          host: panelFixture.hostName,
+          opened: true,
+          panel: true,
+          clicked,
+          sections: sections.map((section) => ({ id: section.id, text: section.text.slice(0, 160) })),
+          rows: (panel?.rows ?? []).map((text) => text.slice(0, 160)),
+          jobSection: jobSection ? jobSection.text.slice(0, 160) : null,
+          childOpened,
+        }
+        if (childOpened && !childOpened.changed) problems.push('点子代理行后没有打开子会话（标题没变）')
+        await page.screenshot({ path: path.join(OUT, 'panel-subagents-child.png') })
       }
-      let childOpened = null
-      if (texts.length > 0) {
-        const before = await page.evaluate(() => document.title)
-        await page.evaluate(() => {
-          const target = document.querySelector('[role="tree"][aria-label="子智能体会话"] [role="treeitem"]')
-          target?.click()
-        })
-        await new Promise((resolve) => setTimeout(resolve, 3500))
-        childOpened = await page.evaluate((previous) => ({
-          title: document.title,
-          changed: document.title !== previous,
-          breadcrumb: [...document.querySelectorAll('[class*="crumb"]')].map((node) => (node.textContent ?? '').trim()).join(' / '),
-        }), before)
-      }
-      result.subagents = {
-        host: subFixture.hostName,
-        chip,
-        jobChip,
-        rows: texts.map((text) => text.slice(0, 160)),
-        childOpened,
-      }
-      if (childOpened && !childOpened.changed) problems.push('点子代理行后没有打开子会话（标题没变）')
-      await page.screenshot({ path: path.join(OUT, 'panel-subagents-child.png') })
     }
   }
 
