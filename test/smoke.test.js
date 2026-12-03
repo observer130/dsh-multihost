@@ -95,12 +95,13 @@ test('session 路由处理器可执行，不抛引用错误', async () => {
 
   const sessionRoute = routes.find((r) => r.path === '/dsh-multihost/api/session')
   assert.ok(sessionRoute, '没有注册 /session 路由')
-  // 五条 WS 代理都要在：终端、$events、session/control、session/follow、status
+  // 六条 WS 代理都要在：终端、$events、session/control、session/follow、jobs、status
   for (const path of [
     '/dsh-multihost/api/terminal',
     '/dsh-multihost/api/events',
     '/dsh-multihost/api/control',
     '/dsh-multihost/api/follow',
+    '/dsh-multihost/api/jobs',
     '/dsh-multihost/api/status',
   ]) {
     assert.ok(upgrades.some((route) => route.path === path), `没有注册 ${path} upgrade`)
