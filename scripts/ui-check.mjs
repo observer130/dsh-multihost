@@ -1838,16 +1838,15 @@ try {
         const rect = add.getBoundingClientRect()
         return { below: rect.top >= last.bottom, alignedLeft: Math.abs(rect.left - cards[0].getBoundingClientRect().left) <= 1 }
       })(),
-      // 设置导航里我们那条：官方给的是齿轮，插件换成云（打标记 + CSS mask）
+      // 设置导航里我们那条：0.2.3 走 settings.section.icon，不再改 DOM。
       navIcon: (() => {
-        const button = document.querySelector('[data-multihost-section="peers"]')
+        const button = [...document.querySelectorAll('nav button')]
+          .find((node) => (node.textContent ?? '').trim() === '远程主机')
         if (!button) return null
         const svg = button.querySelector('svg')
-        const before = getComputedStyle(button, '::before')
         return {
           label: (button.innerText ?? '').trim(),
-          gearHidden: svg ? getComputedStyle(svg).display === 'none' : null,
-          mask: (before.maskImage || before.webkitMaskImage || '').includes('svg'),
+          icon: svg?.getAttribute('data-icon') ?? null,
         }
       })(),
       flag: localStorage.getItem('dsh-multihost.hostGroups.v2'),
@@ -1875,10 +1874,9 @@ try {
     if (settingsPage.addBelowCards && !settingsPage.addBelowCards.alignedLeft) {
       problems.push('「添加」按钮没有和卡片左边缘对齐')
     }
-    if (!settingsPage.navIcon) problems.push('设置导航里找不到「远程主机」那条（data-multihost-section 未标记）')
-    else {
-      if (settingsPage.navIcon.gearHidden !== true) problems.push('设置导航「远程主机」仍是齿轮图标（官方 svg 没有被隐藏）')
-      if (!settingsPage.navIcon.mask) problems.push('设置导航「远程主机」没有换成云图标（::before 的 mask 缺失）')
+    if (!settingsPage.navIcon) problems.push('设置导航里找不到「远程主机」那条')
+    else if (!/globe/i.test(settingsPage.navIcon.icon ?? '')) {
+      problems.push(`设置导航「远程主机」没有用 settings.section.icon 的 globe 图标（实际 ${settingsPage.navIcon.icon}）`)
     }
     if (settingsPage.hosts.length !== hostNames.length) {
       problems.push(`设置页应列出 ${hostNames.length} 台主机，实际 ${settingsPage.hosts.length}`)
