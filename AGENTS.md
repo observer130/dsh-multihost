@@ -23,7 +23,7 @@
 
 | 项 | 值 |
 | --- | --- |
-| 宿主 | DSH Desktop（本机唯一安装）。实际版本用 `dsh --version` 现查；兼容范围只在 `package.json` 的 `engines.dsh`（`^0.2.1-rc.1`）声明。远端 Host 同为 0.2.x，0.2.1/0.2.2 的 RPC 差异已双路兼容 |
+| 宿主 | DSH Desktop（本机唯一安装）。实际版本用 `dsh --version` 现查；兼容范围只在 `package.json` 的 `engines.dsh`（`>=0.2.3-0 <0.3.0-0`）声明。**本机宿主必须 0.2.3+**；远端 Host 仍可为 0.2.1/0.2.2，RPC 差异已双路兼容 |
 | 自带运行时 | `/opt/dsh-desktop-linux-bin/resources/runtime` — Node 24.22.3 / pnpm 11.28.5 |
 | profile | `~/.dsh/profiles/desktop`，**由 Electron 独占**，CLI 无法管理 |
 | 限制 | agent shell 有 `ulimit -v 4GB`，不要从里面直接起 dsh 进程 |
@@ -107,8 +107,8 @@ docs/            意图.md / 架构.md / 插件开发规范.md / 远端终端.md
    影子替换下的一堆历史坑（子座位接不回来、`renderSlot` 注入失败）只留在 `docs/archive/`。
 2. **0.2.3 起宿主给路由兜了第一层鉴权**：`ctx.webServer.register` / `registerUpgrade`
    默认 `auth:'required'`（Host/Origin 栅栏 403 + 浏览器 cookie 401/503），匿名路由须显式
-   `auth:'anonymous'`（本项目只有 `/api/health`）。但 `engines.dsh` 仍覆盖 0.2.1，旧宿主上
-   `/dsh-multihost/api/*` 是裸的——同源/回环 guard 必须一直自己写，0.2.3 上是第二层。
+   `auth:'anonymous'`（本项目只有 `/api/health`）。`engines.dsh` 已限定 0.2.3+，本项目所有
+   数据路由/升级都显式写 `auth:'required'`；同源/回环 guard 仍然自己写，作为第二层防御。
 3. `/api` 不是 REST：`POST /api/<namespace>/<method>` + `{ args }`，流式走 WS `/api/remote.mux`。
    插件自己的双工通道用 `ctx.webServer.registerUpgrade`（已核实，证据版本见插件规范 §12）；
    反向方向本插件是 WS 服务端，服务端帧**不得加掩码**。
