@@ -86,6 +86,13 @@ test('session 路由处理器可执行，不抛引用错误', async () => {
   }
   apply(ctx, { probeIntervalMs: 60000 })
 
+  // 0.2.3+ 的宿主准入是第一层；除 health 外每个 HTTP/WS 入口都必须显式
+  // auth:'required'，避免以后新增路由漏写又退回插件 guard 单层。
+  for (const route of [...routes, ...upgrades]) {
+    const expected = route.path === '/dsh-multihost/api/health' ? 'anonymous' : 'required'
+    assert.equal(route.auth, expected, `${route.path} 的 auth 必须是 ${expected}`)
+  }
+
   const sessionRoute = routes.find((r) => r.path === '/dsh-multihost/api/session')
   assert.ok(sessionRoute, '没有注册 /session 路由')
   // 四条 WS 代理都要在：终端、$events、session/control、session/follow

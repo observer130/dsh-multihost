@@ -67,8 +67,8 @@ case "$health" in
   *) bad "health 异常：${health:0:120}" ;;
 esac
 
-# 判定宿主的认证面：无认证的旧宿主（≤0.2.2）裸 curl 直接能读 state；
-# 0.2.3 起默认 required 会先回 401/503。
+# 判定宿主的认证面：0.2.3+ 的 required 会先回 401/503；OPEN 分支只保留给
+# 强制加载/诊断场景（engines.dsh 已排除 ≤0.2.2）。
 OPEN=0
 AUTHED=0
 state_code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$BASE/dsh-multihost/api/state" || true)
