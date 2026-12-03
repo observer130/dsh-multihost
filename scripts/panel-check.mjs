@@ -340,7 +340,7 @@ try {
         await page.screenshot({ path: path.join(OUT, 'panel-subagents.png') })
 
         if (!ids.includes('environment')) problems.push('会话面板缺少「环境」分栏')
-        if (!ids.includes('multihost-host')) problems.push('会话面板缺少「远端主机」分栏')
+        if (ids.includes('multihost-host')) problems.push('会话面板不应出现私加的「远端主机」分栏')
         if (!ids.includes('subagents')) {
           problems.push('打开带子代理的远端会话后，会话面板没有「子智能体」分栏')
         } else if (!panel.rows.length) {
