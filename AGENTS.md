@@ -77,6 +77,8 @@ lib/guard.js     回环 + 同源栅栏（P0-5 的地基）
 lib/identity.js  origin 归一化、hostId、虚拟 ID、cwd → 工作区
 lib/assets.js    远端会话级只读路由白名单（交付物卡片的 changes.summary / changes.diff）
 lib/events.js    $events 转发桥（审批/提问的 waterfall；emit 帧不转发）
+lib/open.js      远端 cwd → VS Code Remote-SSH URI 的打开器（路径白名单）
+lib/reading.js   远端 reading records：从 session/page 的 turn/end 推导已读/未读
 lib/remote.js    令牌换 cookie、RPC 信封、session/list、分页、错误分类
 lib/rpc.js       远端 RPC 白名单（/hosts/<id>/rpc 只放行这张表）
 lib/stream.js    Remote 流通道：workspace/follow 归档集、workspaceFiles/changes（SSE）、
@@ -172,7 +174,7 @@ DSH_HOME="$PWD/.workbuddy/dsh-home" DSH_TEST_PORT=3103 scripts/dev-server.sh
 # 2) 自动验收：登录 → 截图侧栏 → 展开远端组 → 点开会话 → 再截图 → 断言
 node scripts/ui-check.mjs --quick   # 日常：不建会话、不发消息、不调真模型（约 40s）
 node scripts/ui-check.mjs           # 发布前全量：远端新建会话 + 真模型回复 + 计划预览（≤180s）
-node scripts/panel-check.mjs        # 派生面板：远端文档预览 + 自动化任务页（只读本机任务）
+node scripts/panel-check.mjs        # 派生面板：远端文档预览 + 自动化任务页 + 官方会话面板分栏
                                     # + 子代理目录（标题/用量/耗时、点开子会话）
 ```
 
