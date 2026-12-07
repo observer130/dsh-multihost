@@ -199,6 +199,7 @@ test('白名单里的每个端点都要有明确归属（回写 or 已知无需�
     'session/updateQueue',
     'session/selectModel',
     'session/modelCatalog',
+    'models/catalog',
     // 团队协作开关只改该会话的 Team 模式，状态经 session/control 投影回来，
     // 侧栏工作区快照没有任何要回写的字段。
     'agentTeams/setEnabled',
