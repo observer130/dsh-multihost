@@ -25,6 +25,7 @@ test('联邦虚拟会话 id 会剥成远端裸 id', () => {
   assert.equal(remoteSessionId('multihost:h_1:sess:session-a'), 'session-a')
   assert.equal(remoteSessionId('session-a'), 'session-a')
   assert.equal(remoteSessionId('multihost:h_1:ws:ws-a'), 'multihost:h_1:ws:ws-a')
+  assert.equal(remoteSessionId('prefix:sess:suffix'), 'prefix:sess:suffix', '只剥合法的虚拟会话前缀')
   assert.equal(remoteSessionId(''), null)
   assert.deepEqual(
     buildJobsRequest(new URLSearchParams('endpoint=job/list&sessionId=multihost:h_1:sess:session-a')),
