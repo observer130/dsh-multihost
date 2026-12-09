@@ -165,7 +165,13 @@ try {
     } catch {
       /* 忽略 */
     }
-    apiErrors.push({ status: response.status(), url: url.replace(/^https?:\/\/[^/]+/, ''), body })
+    let endpoint = ''
+    try {
+      endpoint = (response.request().postData() ?? '').match(/"endpoint":"([^"]+)"/)?.[1] ?? ''
+    } catch {
+      /* 忽略 */
+    }
+    apiErrors.push({ status: response.status(), url: url.replace(/^https?:\/\/[^/]+/, ''), endpoint, body })
   })
 
   await page.goto(base, { waitUntil: 'networkidle2', timeout: 40000 })
@@ -742,7 +748,13 @@ try {
 
   // ---- 3) 点开远端会话，官方中栏 ----
   const targetSession = remoteSessions[0]
+  let remoteCompatError = null
   if (targetSession) {
+    remoteCompatError = await page.evaluate(async (hostId) => {
+      const state = await fetch('/dsh-multihost/api/state', { credentials: 'same-origin' }).then((response) => response.json())
+      return (state.hosts ?? []).find((host) => host.hostId === hostId)?.compatError ?? null
+    }, targetSession.hostId).catch(() => null)
+    first.remoteCompatError = remoteCompatError
     first.openedSession = targetSession.text
     const hit = await page.evaluate((key) => {
       const row = document.querySelector(`[data-row-key="${key}"]`)
@@ -889,28 +901,34 @@ try {
     // ---- 3b) 远端工作区里点「新会话」：应像本机一样回到起始页 ----
     // 远端空白会话也要让官方看见 blank=true，否则中栏直接落进一个空对话，
     // 用户会以为「新会话」没有生效（远端会话的 blank 以前被强行置 false）。
-    const clickedNew = await page.evaluate(() => {
-      const button = [...document.querySelectorAll('button')].find((node) => (node.innerText ?? '').replace(/\s+/g, '') === '新会话')
-      if (!button) return false
-      button.click()
-      return true
-    })
-    first.newSessionClicked = clickedNew
-    if (!clickedNew) problems.push('侧栏找不到「新会话」按钮')
-    if (clickedNew) {
-      const hero = await until(
-        '远端工作区的新会话回到起始页',
-        () => page.evaluate(() => document.querySelector('[data-phase]')?.getAttribute('data-phase') === 'hero'),
-        15000,
-      ).catch(() => false)
-      const heroText = await page.evaluate(() => (document.body.innerText ?? '').includes('探索未至之境'))
-      first.newSessionHero = { hero, heroText }
-      if (!hero) problems.push('在远端工作区点「新会话」后没有回到起始页（中栏仍是空对话）')
-      if (!heroText) problems.push('远端工作区的新会话没有渲染起始页（缺「探索未至之境」）')
-      await page.screenshot({ path: path.join(OUT, 'ui-3b-new-session-hero.png') })
-      // 回到原会话，后面的章节照旧
-      await page.evaluate((key) => document.querySelector(`[data-row-key="${key}"]`)?.click(), targetSession.key)
-      await sleep(2500)
+    if (remoteCompatError) {
+      // 低于 0.2.3 的远端不在兼容范围：探活已给出 compatError，不拿它跑写断言。
+      first.newSessionSkipped = remoteCompatError
+      first.newSessionClicked = false
+    } else {
+      const clickedNew = await page.evaluate(() => {
+        const button = [...document.querySelectorAll('button')].find((node) => (node.innerText ?? '').replace(/\s+/g, '') === '新会话')
+        if (!button) return false
+        button.click()
+        return true
+      })
+      first.newSessionClicked = clickedNew
+      if (!clickedNew) problems.push('侧栏找不到「新会话」按钮')
+      if (clickedNew) {
+        const hero = await until(
+          '远端工作区的新会话回到起始页',
+          () => page.evaluate(() => document.querySelector('[data-phase]')?.getAttribute('data-phase') === 'hero'),
+          15000,
+        ).catch(() => false)
+        const heroText = await page.evaluate(() => (document.body.innerText ?? '').includes('探索未至之境'))
+        first.newSessionHero = { hero, heroText }
+        if (!hero) problems.push('在远端工作区点「新会话」后没有回到起始页（中栏仍是空对话）')
+        if (!heroText) problems.push('远端工作区的新会话没有渲染起始页（缺「探索未至之境」）')
+        await page.screenshot({ path: path.join(OUT, 'ui-3b-new-session-hero.png') })
+        // 回到原会话，后面的章节照旧
+        await page.evaluate((key) => document.querySelector(`[data-row-key="${key}"]`)?.click(), targetSession.key)
+        await sleep(2500)
+      }
     }
   }
 
@@ -939,7 +957,7 @@ try {
   }
 
   // ---- 5) 全量：远端新建会话 + 发消息（证明写操作在远端） ----
-  if (!QUICK && firstRemoteKey) {
+  if (!QUICK && firstRemoteKey && !remoteCompatError) {
     const beforeKeys = await page.evaluate(() => [...document.querySelectorAll('[data-row-key^="session:"]')].map((row) => row.getAttribute('data-row-key')))
     const made = await page.evaluate((key) => {
       const row = document.querySelector(`[data-row-key="${key}"]`)
@@ -2231,6 +2249,13 @@ try {
   // 这条路径和侧栏「+」不同：它由本插件的 picker → adoptDirectory →
   // `createWorkspace({ path })` 完成。历史上这里把 path 又包了一层，远端
   // 边界校验直接拒绝，表现就是「本机添加工作区失败」。
+  // 当前中栏可能停在远端会话；先切回本机会话，避免「新会话」落进远端工作区。
+  const localTree = await readTree()
+  const localTarget = localTree.sessions.find((row) => !row.hostId || row.hostId === 'local')
+  if (localTarget) {
+    await page.evaluate((key) => document.querySelector(`[data-row-key="${key}"]`)?.click(), localTarget.key)
+    await sleep(2000)
+  }
   await page.evaluate(() => {
     const button = [...document.querySelectorAll('button')].find((node) => (node.innerText ?? '').replace(/\s+/g, '') === '新会话')
     button?.click()
