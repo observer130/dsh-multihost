@@ -125,7 +125,7 @@ test('baseline 失败不拖垮探活：registry 为 null，错误透到 registry
   assert.equal(result.items.length, 2)
 })
 
-test('兼容探测：modelCatalog 缺失时探活成功但带 compatError', async (t) => {
+test('兼容探测：models/catalog 缺失时探活成功但带 compatError', async (t) => {
   const bad = await createMockHost({ compatError: true })
   const good = await createMockHost()
   t.after(() => Promise.all([bad.close(), good.close()]))
