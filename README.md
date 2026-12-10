@@ -1,73 +1,56 @@
 # dsh-multihost
 
-把多台 dsh 聚合成**一个前端**：本机 + 各远端的工作区/会话归纳在同一个官方侧栏里，执行始终在远端。走 HTTP/TLS 直连，不需要 SSH 隧道。
+English | [中文](README.zh.md)
 
-## 界面预览
+Aggregate dsh from multiple hosts into a single frontend: local and remote workspaces/sessions live in the same official sidebar, and execution always stays on the remote host.
 
-官方侧栏里，本机与远端（Studio / Office）的工作区、会话按主机分组混排：
+## UI Preview
 
-![官方侧栏：本机 / Studio / Office 三组工作区与会话](assets/screenshot-1.png)
+Local and remote workspaces are grouped by host and shown in the local dsh frontend:
 
-「设置 → 远程主机」每台主机一张状态卡片，刷新 / 令牌 / 删除都在卡上：
+![Official sidebar: workspaces and sessions in three groups — Local / Studio / Office](assets/screenshot-1.png)
 
-![设置 → 远程主机：主机状态卡片与添加按钮](assets/screenshot-2.png)
+Remote hosts can be added and managed in Settings:
 
-## 能做什么
+![Settings → Remote hosts: host status cards and the add button](assets/screenshot-2.png)
 
-- **统一侧栏**：本机与各远端的工作区/会话混排在**官方侧栏**里
-- **按主机分组**：侧栏顶层是多个可折叠行（本机显示器、远端云图标），展开就是该主机的工作区
-- **「远程主机」设置**：标题 + 每台主机一张卡（红/绿/黄状态点、「在线 / 离线 / 需要令牌」徽标、刷新 / 令牌 / 删除）+ 卡片下方的「添加」
-- **状态可见**：每台 Host 在线与否、延迟多少，在设置页一栏看清；工作区信息读取失败时保留缓存标题
-- **子智能体与后台任务照常**：远端会话的官方会话面板里有「子智能体」分栏，带每行的标题、token 用量与耗时，点一行直接打开子会话；「后台任务」分栏与任务输出同样可用
-- **团队协作照常**：远端会话模型菜单里的「启用智能体团队协作」开关可用，Team 模式与共享任务板仍由远端执行并投影回来
-- **官方 VS Code 项直达远端**：远端会话头部「…」→「在应用中打开」→ VS Code，会在本机打开 `vscode://vscode-remote/ssh-remote+<主机名>/<路径>`，由本机 VS Code 的 Remote-SSH 连远端。官方菜单/按钮不变，只拦截这一条请求
+## Compatibility
 
-## 适配版本
-
-| 项 | 要求 |
+| Item | Requirement |
 | --- | --- |
-| DeepSeek Harness（本机） | `>=0.2.3-0 <0.3.0-0`（含 0.2.3 的 alpha/rc 预发布；0.2.1/0.2.2 不再支持本地安装） |
-| 宿主形态 | DSH Desktop 与 `dsh web` |
-| 远端 | 正在运行的 dsh `>=0.2.3-0 <0.3.0-0`，地址可直连（局域网即可），远端不用装本插件；低于 0.2.3 的远端不在兼容范围，只读访问或新建会话都可能失败 |
+| DeepSeek Harness (local) | `>=0.2.3-0 <0.3.0-0` |
+| Host form | DSH Desktop and `dsh web` |
+| Remote | dsh `>=0.2.3-0 <0.3.0-0` on a directly reachable host |
 
-## 安装
+## Installation
 
-### 从 GitHub 安装（推荐）
+### From the plugin marketplace
 
-1. 打开 DSH Desktop → 侧栏 **插件** → 右上 **添加插件**
-2. 输入仓库地址 `https://github.com/observer130/dsh-multihost`，点 **安装**
-3. 装完点 **立即启用**（插件卡片上的开关也行）；侧栏出现「本机 / 远端主机」分组即已生效
+1. Install the dshmarket plugin: `dsh plugin --profile web add dshmarket`
+2. Search the plugin marketplace for dsh-multihost
+3. Install it
 
-### 从仓库目录（开发用）
+### From GitHub
 
-1. 侧栏 **插件** → 右上 **添加插件**
-2. 填本仓库的绝对路径
-3. 装完点 **立即启用**
+1. Open DSH Desktop → sidebar **Plugins** → top-right **Add plugin**
+2. Enter the repository URL `https://github.com/observer130/dsh-multihost` and click **Install**
+3. After installation, click **Enable now**; once the "Local / Remote hosts" groups appear in the sidebar, the plugin is active
 
-### 发布说明
+### From a repository directory (for development)
 
-仓库根就是一个可直接安装的**组合包**，安装器按 commit 打包。
+1. Sidebar **Plugins** → top-right **Add plugin**
+2. Enter the absolute path to this repository
+3. After installation, click **Enable now**
 
-### 从旧名升级
+## Usage
 
-包名由 `dsh-peerbar` 改为 `dsh-multihost`，版本从 `0.1.0` 重新起算。宿主按包名索引插件，**不能原地升级**：
-先在「插件」页删掉旧版，再用上面的仓库地址重装。
+1. Start dsh web on the remote host, then get its URL and access token (the string after `?token=` in the startup URL)
+2. Go to **Settings → Remote hosts** and add a Host: name, address (e.g. `https://10.0.0.10:3080`), access token
+3. If the remote uses a self-signed certificate, enable "Skip certificate verification" (intranet only)
 
-Host 登记表会自动从 `~/.dsh/dsh-peerbar.json` 读回，首次保存后写到 `~/.dsh/dsh-multihost.json`，
-令牌不用重新录。
+## Notes
 
-## 使用
-
-1. **设置 → 远程主机**，添加 Host：名称、地址（如 `https://10.0.0.10:3080`）、访问令牌
-2. 令牌就是远端 dsh 启动时 URL 里 `?token=` 后面那串
-3. 远端用自签证书时勾上「跳过证书校验」（仅内网）
-
-## 注意事项
-
-- **会在远端执行写操作**：发消息、停止、改名、归档/置顶、分叉、新建/删除工作区、终止后台任务、切换智能体团队协作（都只由你亲手点触发）。
-- **不搬运文件内容**：远端会话里的文件引用只做提示，不会在本机打开同名文件；要看内容请用右侧「文件」面板（只读，直接读远端）
-- **只有 VS Code 走本机 Remote-SSH**：远端会话的「在应用中打开 → VS Code」会打开本机 VS Code（需装 Remote-SSH；主机名建议写成 `~/.ssh/config` 的 Host 别名）。文件管理器、Konsole 等其他官方项仍是官方 Host 侧行为；远端无桌面时不会成功，本插件不代做终端/文件管理器适配。
-- **远端 localhost 链接**：从聊天区走「侧边栏打开」时会被拦下并复制地址。
-- **凭据只留在本机**：令牌与换来的 cookie 存在 `~/.dsh/dsh-multihost.json`（权限 0600），响应里不会回传明文
-- **自签证书**：默认拒绝不受信任的证书。局域网自签需对该 Host 单独打开「跳过证书校验」，仅建议内网使用。
-- **需要能直连**：不做中转、不做 NAT 穿透，只支持同网段或可直达的地址
+- **Write operations run on the remote host**: sending messages, stopping, renaming, archiving/pinning, forking, creating/deleting workspaces, etc.
+- **Credentials stay on the local machine**: the token and the exchanged cookie are stored in `~/.dsh/dsh-multihost.json` (mode 0600), and are never returned in plaintext in responses
+- **Self-signed certificates**: untrusted certificates are rejected by default. For a self-signed certificate on the LAN, enable "Skip certificate verification" for that Host individually; intranet use only.
+- **Direct connectivity required**: no relaying or NAT traversal; only same-subnet or directly reachable addresses are supported
