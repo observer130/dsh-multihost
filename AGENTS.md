@@ -23,7 +23,7 @@
 
 | 项 | 值 |
 | --- | --- |
-| 宿主 | DSH Desktop（本机唯一安装）。实际版本用 `dsh --version` 现查；兼容范围只在 `package.json` 的 `engines.dsh`（`>=0.2.3-0 <0.3.0-0`）声明。**本机与远端 Host 都必须 0.2.3+**；低于 0.2.3 的远端不在兼容范围，代码中的旧端点分支只作防御性回退 |
+| 宿主 | DSH Desktop。实际版本用 `dsh --version` 现查；兼容范围只在 `package.json` 的 `engines.dsh`（`>=0.2.3-0 <0.3.0-0`）声明。 |
 | 自带运行时 | `/opt/dsh-desktop-linux-bin/resources/runtime` — Node 24.22.3 / pnpm 11.28.5 |
 | profile | `~/.dsh/profiles/desktop`，**由 Electron 独占**，CLI 无法管理 |
 | 限制 | agent shell 有 `ulimit -v 4GB`，不要从里面直接起 dsh 进程 |
