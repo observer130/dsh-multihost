@@ -2067,11 +2067,29 @@ try {
       const path = `/api/changes.summary?sessionId=${encodeURIComponent(fixture.sessionId)}&seq=${fixture.seq}`
       const url = `/dsh-multihost/api/asset?hostId=${encodeURIComponent(fixture.hostId)}&path=${encodeURIComponent(path)}`
       const response = await fetch(url, { credentials: 'same-origin' })
-      return { status: response.status, upstream: response.headers.get('x-multihost-upstream') }
+      const body = await response.text()
+      let summary = null
+      try {
+        summary = JSON.parse(body)
+      } catch {
+        /* 下面按形状不合格处理 */
+      }
+      // 官方 `isChangesSummary` 的必填项（turn/cwd/files）；旧远端（0.2.2）的
+      // 摘要没有 cwd，官方客户端会按 missing 处理，卡片本来就不会渲染。
+      // 这不是转发的回归，和 HTTP 404 一样记 skipped。
+      const cardShape = Boolean(
+        summary
+          && Number.isSafeInteger(summary.turn)
+          && typeof summary.cwd === 'string'
+          && Array.isArray(summary.files),
+      )
+      return { status: response.status, upstream: response.headers.get('x-multihost-upstream'), cardShape }
     }, changesFixture)
 
     if (summaryProbe.status !== 200) {
       first.changesCard = { skipped: `远端摘要已不可读（HTTP ${summaryProbe.status}）` }
+    } else if (summaryProbe.cardShape !== true) {
+      first.changesCard = { skipped: '远端摘要缺官方卡片必填字段（turn/cwd/files），官方客户端按 missing 处理' }
     } else {
       // 展开 owning Host 与工作区（行 key 是投影出来的虚拟 id），再点中那条会话
       const expandRow = async (rowKey) => {
