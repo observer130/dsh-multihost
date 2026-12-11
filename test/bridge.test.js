@@ -18,13 +18,22 @@ function fakeSocket() {
   }
 }
 
-function request(url, { key = 'dGhlIHNhbXBsZSBub25jZQ==', remoteAddress = '127.0.0.1' } = {}) {
+function request(url, {
+  key = 'dGhlIHNhbXBsZSBub25jZQ==',
+  remoteAddress = '127.0.0.1',
+  upgrade = 'websocket',
+  connection = 'Upgrade',
+  version = '13',
+} = {}) {
   return {
     method: 'GET',
     url,
     headers: {
       host: '127.0.0.1:3000',
       origin: 'http://127.0.0.1:3000',
+      ...(upgrade === null ? {} : { upgrade }),
+      ...(connection === null ? {} : { connection }),
+      ...(version === null ? {} : { 'sec-websocket-version': version }),
       ...(key === null ? {} : { 'sec-websocket-key': key }),
     },
     socket: { remoteAddress },
@@ -81,4 +90,36 @@ test('缺少 WebSocket key 返回 400，不发起远端连接', async () => {
   const socket = fakeSocket()
   await upgrade(request('/x?hostId=h1', { key: null }), socket, null)
   assert.equal(socket.state.writes[0].startsWith('HTTP/1.1 400 bad-websocket-key'), true)
+})
+
+test('upgrade 头不是 websocket 时返回 400', async () => {
+  const upgrade = createReadonlyStreamUpgrade(peers, {}, {
+    resolveRequest: () => ({ endpoint: 'session/control' }),
+  })
+  const socket = fakeSocket()
+  await upgrade(request('/x?hostId=h1', { upgrade: 'h2c' }), socket, null)
+  assert.equal(socket.state.writes[0].startsWith('HTTP/1.1 400 bad-upgrade'), true)
+  assert.equal(socket.state.destroyed, true)
+})
+
+test('connection 头不含 Upgrade 时返回 400', async () => {
+  const upgrade = createReadonlyStreamUpgrade(peers, {}, {
+    resolveRequest: () => ({ endpoint: 'session/control' }),
+  })
+  const socket = fakeSocket()
+  await upgrade(request('/x?hostId=h1', { connection: 'keep-alive' }), socket, null)
+  assert.equal(socket.state.writes[0].startsWith('HTTP/1.1 400 bad-connection'), true)
+  assert.equal(socket.state.destroyed, true)
+})
+
+test('WebSocket 版本不是 13 时返回 426 并告知支持版本', async () => {
+  const upgrade = createReadonlyStreamUpgrade(peers, {}, {
+    resolveRequest: () => ({ endpoint: 'session/control' }),
+  })
+  const socket = fakeSocket()
+  await upgrade(request('/x?hostId=h1', { version: '8' }), socket, null)
+  const raw = socket.state.writes[0]
+  assert.equal(raw.startsWith('HTTP/1.1 426 unsupported-websocket-version'), true)
+  assert.match(raw, /^sec-websocket-version: 13\r$/m)
+  assert.equal(socket.state.destroyed, true)
 })
