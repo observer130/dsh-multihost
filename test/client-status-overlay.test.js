@@ -133,3 +133,55 @@ test('mergeRemoteStatusEntries: reading 兜底与无变化返回原 base', async
   assert.equal(unchanged.changed, false)
   assert.equal(unchanged.value, base)
 })
+
+test('applyRemoteStatusFrame: baseline/changed 落状态表，合并出官方行', async () => {
+  const { applyRemoteStatusFrame, mergeRemoteStatusEntries, remoteStatusByHostSnapshot } = await loadClientModule()
+  const ownerOf = (id) => (id === 's1' ? 'h1' : null)
+  assert.equal(
+    applyRemoteStatusFrame('h1', { type: 'baseline', items: [reading('s1')] }, ownerOf),
+    true,
+  )
+  assert.equal(
+    applyRemoteStatusFrame(
+      'h1',
+      { type: 'changed', state: reading('s1', { completedTurn: 3, failed: true }) },
+      ownerOf,
+    ),
+    true,
+  )
+  const { value } = mergeRemoteStatusEntries({
+    base: new Map(),
+    statusByHost: remoteStatusByHostSnapshot(),
+    reading: new Map(),
+    pendingKinds: new Map(),
+    hasSession: (id) => id === 's1',
+  })
+  assert.equal(value.get('s1').completionUnread, true)
+  assert.equal(value.get('s1').completionFailed, true)
+})
+
+test('applyRemoteStatusFrame: 属于别的 Host 的会话帧被拒', async () => {
+  const { applyRemoteStatusFrame, remoteStatusRecord } = await loadClientModule()
+  const ownerOf = (id) => (id === 's2' ? 'h2' : null)
+  const applied = applyRemoteStatusFrame(
+    'h1',
+    { type: 'changed', state: reading('s2', { completedTurn: 5 }) },
+    ownerOf,
+  )
+  assert.equal(applied, false)
+  assert.equal(remoteStatusRecord('s2'), null)
+})
+
+test('mergeRemoteStatusEntries: 非联邦会话（本机裸 id）不被远端状态覆盖', async () => {
+  const { mergeRemoteStatusEntries } = await loadClientModule()
+  const base = new Map([['local', { running: true }]])
+  const { value } = mergeRemoteStatusEntries({
+    base,
+    statusByHost: new Map([['h1', new Map([['local', reading('local')], ['s1', reading('s1')]])]]),
+    reading: new Map([['local', { hostId: 'h1', record: reading('local') }]]),
+    pendingKinds: new Map(),
+    hasSession: (id) => id === 's1',
+  })
+  assert.equal(value.get('local'), base.get('local'), '本机会话行必须原样保留')
+  assert.equal(value.get('s1').completionUnread, true)
+})

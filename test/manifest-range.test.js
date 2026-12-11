@@ -27,9 +27,19 @@ test('engines.dsh 只接受 0.2.3 及以后', () => {
 
 /**
  * 文档引用同一个范围，避免又抄一份会随宿主升级过期的版本号。
+ *
+ * `docs/` 是本地文档目录（.gitignore 里），干净克隆不存在：存在才校验，
+ * 不能因为打包/克隆时少一个未跟踪目录就让 `npm test` 变红。
  */
 test('文档引用同一个 dsh 范围', () => {
-  for (const file of ['README.md', 'AGENTS.md', 'docs/插件开发规范.md']) {
-    assert.ok(read(file).includes(range), `${file} 没有引用 engines.dsh 的 ${range}`)
+  for (const file of ['README.md', 'README.zh.md', 'AGENTS.md', 'docs/插件开发规范.md']) {
+    let text
+    try {
+      text = read(file)
+    } catch (error) {
+      if (file.startsWith('docs/') && error?.code === 'ENOENT') continue
+      throw error
+    }
+    assert.ok(text.includes(range), `${file} 没有引用 engines.dsh 的 ${range}`)
   }
 })
