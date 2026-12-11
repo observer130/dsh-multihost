@@ -26,21 +26,25 @@ Remote hosts can be added and managed in Settings:
 
 ### From the plugin marketplace
 
-1. Install the dshmarket plugin: `dsh plugin --profile web add dshmarket`
-2. Search the plugin marketplace for dsh-multihost
-3. Install it
+1. Install the dshmarket plugin: **Plugins → Add plugin**, enter `dshmarket`, click **Install**, then **Enable now** (CLI hosts can also use `dsh plugin --profile <profile> add dshmarket`, or install it from the GitHub source `github:dsh-market/dsh-market`)
+2. Open **Plugins → Plugin Market** (dsh 0.2.1+; on earlier versions **Settings → Plugin Market**)
+3. Search for `dsh-multihost` and install it
 
 ### From GitHub
 
 1. Open DSH Desktop → sidebar **Plugins** → top-right **Add plugin**
 2. Enter the repository URL `https://github.com/observer130/dsh-multihost` and click **Install**
-3. After installation, click **Enable now**; once the "Local / Remote hosts" groups appear in the sidebar, the plugin is active
+3. After installation, click **Enable now**; once host-named groups (e.g. "Local / Studio / Office") appear in the sidebar, the plugin is active
 
 ### From a repository directory (for development)
 
 1. Sidebar **Plugins** → top-right **Add plugin**
 2. Enter the absolute path to this repository
 3. After installation, click **Enable now**
+
+### Upgrading from dsh-peerbar
+
+The package was renamed from `dsh-peerbar` to `dsh-multihost`, and versioning restarted at 0.1.0. Plugins are indexed by package name, so an in-place upgrade is not possible: remove the old plugin on the **Plugins** page, then install this repository again. Host entries are read back from `~/.dsh/dsh-peerbar.json` on first run and saved to `~/.dsh/dsh-multihost.json` afterwards; tokens do not need to be re-entered.
 
 ## Usage
 

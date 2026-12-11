@@ -26,21 +26,25 @@
 
 ### 从插件市场
 
-1. 安装插件 dshmarket `dsh plugin --profile web add dshmarket`
-2. 在插件市场内检索 dsh-multihost
-3. 安装
+1. 先安装插件市场 dshmarket：**插件 → 添加插件**，填 `dshmarket`，点 **安装** 再 **立即启用**（命令行宿主也可 `dsh plugin --profile <宿主 profile> add dshmarket`，或从 GitHub 源 `github:dsh-market/dsh-market` 安装）
+2. 打开 **插件 → 插件市场**（dsh 0.2.1+；更早版本在 **设置 → 插件市场**）
+3. 搜索 `dsh-multihost` 并安装
 
 ### 从 GitHub 安装
 
 1. 打开 DSH Desktop → 侧栏 **插件** → 右上 **添加插件**
 2. 输入仓库地址 `https://github.com/observer130/dsh-multihost`，点 **安装**
-3. 装完点 **立即启用**；侧栏出现「本机 / 远端主机」分组即已生效
+3. 装完点 **立即启用**；侧栏出现按主机名分组的工作区（如「本机 / Studio / Office」）即已生效
 
 ### 从仓库目录（开发用）
 
 1. 侧栏 **插件** → 右上 **添加插件**
 2. 填本仓库的绝对路径
 3. 装完点 **立即启用**
+
+### 从旧名升级
+
+包名由 `dsh-peerbar` 改为 `dsh-multihost`，版本从 0.1.0 重新起算。宿主按包名索引插件，不能原地升级：先在「插件」页删掉旧版，再用上面的仓库地址重装。Host 登记表首次运行会从 `~/.dsh/dsh-peerbar.json` 读回，之后写到 `~/.dsh/dsh-multihost.json`，令牌不用重新录。
 
 ## 使用
 

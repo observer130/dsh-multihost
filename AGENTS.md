@@ -1,6 +1,6 @@
 # AGENTS.md
 
-给 coding agent 的工作说明。人类向的项目介绍在 [README.md](README.md)；dsh 插件 API 的事实基线在 [docs/插件开发规范.md](docs/插件开发规范.md)。
+给 coding agent 的工作说明。人类向的项目介绍在 [README.md](README.md)（中文版 [README.zh.md](README.zh.md)）；dsh 插件 API 的事实基线在 [docs/插件开发规范.md](docs/插件开发规范.md)。
 
 ## 项目速览
 
@@ -23,7 +23,7 @@
 
 | 项 | 值 |
 | --- | --- |
-| 宿主 | DSH Desktop。实际版本用 `dsh --version` 现查；兼容范围只在 `package.json` 的 `engines.dsh`（`>=0.2.3-0 <0.3.0-0`）声明。 |
+| 宿主 | DSH Desktop。实际版本用下文的 runtime `bin.js --version` 现查；兼容范围只在 `package.json` 的 `engines.dsh`（`>=0.2.3-0 <0.3.0-0`）声明。 |
 | 自带运行时 | `/opt/dsh-desktop-linux-bin/resources/runtime` — Node 24.22.3 / pnpm 11.28.5 |
 | profile | `~/.dsh/profiles/desktop`，**由 Electron 独占**，CLI 无法管理 |
 | 限制 | agent shell 有 `ulimit -v 4GB`，不要从里面直接起 dsh 进程 |
