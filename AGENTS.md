@@ -84,6 +84,7 @@ lib/rpc.js       远端 RPC 白名单（/hosts/<id>/rpc 只放行这张表）
 lib/stream.js    Remote 流通道：workspace/follow 归档集、workspaceFiles/changes（SSE）、
                  双工 terminal/attach（send/close）、session/control 控制流、session/follow 历史流
 lib/bridge.js    只读 WS 桥公共实现：握手/guard/帧上限/ping-pong/关闭收尾
+lib/ws.js        WS 服务端握手校验（升级头/版本/key）与拒绝响应，六条 upgrade 路由共用
 lib/control.js   session/control + sessionStatus/follow 只读 WS 桥（投影/已读状态）
 lib/follow.js    session/follow 单向 WS 桥（计划预览的 opening snapshot）
 lib/jobs.js      job/list + job/follow 单向 WS 桥（后台任务名册/输出，只读）

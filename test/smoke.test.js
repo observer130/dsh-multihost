@@ -53,6 +53,11 @@ test('宿主半模块可被真实导入，导出齐全', async () => {
 
   const identity = await import('../lib/identity.js')
   assert.equal(typeof identity.groupSessions, 'function')
+
+  const ws = await import('../lib/ws.js')
+  for (const name of ['checkWebSocketUpgrade', 'writeHttpError']) {
+    assert.equal(typeof ws[name], 'function', `ws.js 缺少导出 ${name}`)
+  }
 })
 
 /**

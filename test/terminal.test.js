@@ -69,3 +69,40 @@ test('upgrade 先跑 guard：非回环地址直接拒，不返回 101', async ()
   assert.ok(chunks.join('').startsWith('HTTP/1.1 403'), chunks.join(''))
   assert.equal(chunks.join('').includes('101 Switching Protocols'), false)
 })
+
+test('upgrade 校验 WS 握手头：缺升级头 400、版本不符 426，都不发 101', async () => {
+  const handler = createTerminalUpgrade({ getHost: () => null }, {})
+  const run = async (headers) => {
+    const chunks = []
+    const socket = {
+      write(text) {
+        chunks.push(String(text))
+      },
+      destroy() {},
+    }
+    await handler(
+      {
+        method: 'GET',
+        headers: { host: '127.0.0.1:3080', origin: 'http://127.0.0.1:3080', ...headers },
+        socket: { remoteAddress: '127.0.0.1' },
+      },
+      socket,
+      Buffer.alloc(0),
+    )
+    return chunks.join('')
+  }
+
+  const badUpgrade = await run({ 'sec-websocket-key': 'x' })
+  assert.ok(badUpgrade.startsWith('HTTP/1.1 400 bad-upgrade'), badUpgrade)
+  assert.equal(badUpgrade.includes('101 Switching Protocols'), false)
+
+  const badVersion = await run({
+    upgrade: 'websocket',
+    connection: 'Upgrade',
+    'sec-websocket-version': '8',
+    'sec-websocket-key': 'x',
+  })
+  assert.ok(badVersion.startsWith('HTTP/1.1 426 unsupported-websocket-version'), badVersion)
+  assert.match(badVersion, /^sec-websocket-version: 13\r$/m)
+  assert.equal(badVersion.includes('101 Switching Protocols'), false)
+})
