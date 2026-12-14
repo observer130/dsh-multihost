@@ -74,7 +74,7 @@ npm pack
 lib/index.js     宿主半入口：config 校验、路由装配、生命周期
 lib/config.js    注册表与缓存读写（0600、原子替换）
 lib/guard.js     回环 + 同源栅栏（P0-5 的地基）
-lib/identity.js  origin 归一化、hostId、虚拟 ID、cwd → 工作区
+lib/identity.js  origin 归一化、hostId、虚拟 ID、远端 id 清洗、cwd → 工作区
 lib/assets.js    远端会话级路由白名单（交付物卡片的 changes.summary / changes.diff / changes.open）
 lib/events.js    $events 转发桥（审批/提问的 waterfall；emit 帧不转发）
 lib/open.js      远端 cwd → VS Code Remote-SSH URI 的打开器（路径白名单）

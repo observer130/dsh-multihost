@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { buildJobsRequest, remoteSessionId } from '../lib/jobs.js'
+import { remoteSessionId } from '../lib/identity.js'
+import { buildJobsRequest } from '../lib/jobs.js'
 
 /**
  * 后台任务桥只放行两个只读流端点：名册（`job/list`）与单个任务的观察
