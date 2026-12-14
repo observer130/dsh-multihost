@@ -325,7 +325,12 @@ try {
             }))
             const sub = document.querySelector('[data-session-panel-section="subagents"]')
             const rows = sub
-              ? [...sub.querySelectorAll('[data-subagents-section] [role="treeitem"], [data-subagents-section] button')]
+              ? [
+                // 0.3.0：子代理列表改走通用「活动」列表，行是 [data-activity-row]
+                ...sub.querySelectorAll('[data-session-panel-activities="subagents"] [data-activity-row]'),
+                // 0.2.x：tree 结构
+                ...sub.querySelectorAll('[data-subagents-section] [role="treeitem"], [data-subagents-section] button'),
+              ]
                 .map((node) => (node.innerText ?? node.getAttribute('aria-label') ?? '').replace(/\s+/g, ' ').trim())
                 .filter(Boolean)
               : []
@@ -351,27 +356,39 @@ try {
         let clicked = false
         if (panel?.rows.length) {
           const before = await page.evaluate(() => document.title)
+          const beforeHeader = await page.evaluate(
+            () => (document.querySelector('[data-slot="conversation.header"]')?.innerText ?? '').replace(/\s+/g, ' ').trim(),
+          )
           const clickResult = await page.evaluate(() => {
             const section = document.querySelector('[data-session-panel-section="subagents"]')
+            const activities = section?.querySelector('[data-session-panel-activities="subagents"] [data-activity-row] button')
             const trees = [...(section?.querySelectorAll('[role="tree"]') ?? [])]
             const tree = trees.find((node) => node.getAttribute('aria-label') === '子智能体会话')
-            const target = tree?.querySelector('[role="treeitem"]')
+            const target = activities ?? tree?.querySelector('[role="treeitem"]')
             target?.click()
             return {
               clicked: Boolean(target),
               section: Boolean(section),
+              via: activities ? 'activity' : tree ? 'tree' : 'none',
               trees: trees.map((node) => node.getAttribute('aria-label')),
             }
           })
           clicked = clickResult.clicked
           if (clicked) {
             await new Promise((resolve) => setTimeout(resolve, 3500))
-            childOpened = await page.evaluate((previous) => ({
-              title: document.title,
-              changed: document.title !== previous,
-              breadcrumb: [...document.querySelectorAll('[class*="crumb"]')]
-                .map((node) => (node.textContent ?? '').trim()).join(' / '),
-            }), before)
+            childOpened = await page.evaluate(([previous, previousHeader]) => {
+              const header = (document.querySelector('[data-slot="conversation.header"]')?.innerText ?? '').replace(/\s+/g, ' ').trim()
+              const breadcrumb = [...document.querySelectorAll('[class*="crumb"]')]
+                .map((node) => (node.textContent ?? '').trim()).join(' / ')
+              return {
+                title: document.title,
+                header,
+                changed: document.title !== previous,
+                // 0.3.0 子会话在主视图里既改标题也改 conversation.header 面包屑
+                navigated: document.title !== previous || (header !== '' && header !== previousHeader),
+                breadcrumb,
+              }
+            }, [before, beforeHeader])
           }
         }
         result.subagents = {
@@ -384,7 +401,7 @@ try {
           jobSection: jobSection ? jobSection.text.slice(0, 160) : null,
           childOpened,
         }
-        if (childOpened && !childOpened.changed) problems.push('点子代理行后没有打开子会话（标题没变）')
+        if (childOpened && !childOpened.navigated) problems.push('点子代理行后没有打开子会话（标题与面包屑都没变）')
         await page.screenshot({ path: path.join(OUT, 'panel-subagents-child.png') })
       }
     }
