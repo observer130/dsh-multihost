@@ -12,7 +12,7 @@ function fakeRes() {
       state.headers = headers
     },
     end(body) {
-      state.body = String(body)
+      state.body = body === undefined ? '' : String(body)
     },
   }
 }
@@ -49,4 +49,13 @@ test('远端缺少 content-type 时按纯文本回', () => {
   assert.equal(res.state.headers['content-type'], 'text/plain; charset=utf-8')
   assert.equal(res.state.headers['x-multihost-upstream'], '404')
   assert.equal(res.state.body, 'not found')
+})
+
+test('changes.open 的 204 不回正文也不带 content-length', () => {
+  const res = fakeRes()
+  sendAsset(res, { status: 204, headers: { 'content-type': 'text/plain' }, body: '' })
+  assert.equal(res.state.status, 204)
+  assert.equal(res.state.headers['content-length'], undefined)
+  assert.equal(res.state.headers['x-multihost-upstream'], '204')
+  assert.equal(res.state.body, '')
 })

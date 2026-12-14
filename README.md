@@ -18,9 +18,9 @@ Remote hosts can be added and managed in Settings:
 
 | Item | Requirement |
 | --- | --- |
-| DeepSeek Harness (local) | `>=0.2.3-0 <0.3.0-0` |
+| DeepSeek Harness (local) | `>=0.3.0-0 <0.4.0-0` |
 | Host form | DSH Desktop and `dsh web` |
-| Remote | dsh `>=0.2.3-0 <0.3.0-0` on a directly reachable host |
+| Remote | dsh `>=0.3.0-0 <0.4.0-0` on a directly reachable host |
 
 ## Installation
 

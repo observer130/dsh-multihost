@@ -9,7 +9,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import { groupSessions } from '../lib/identity.js'
-import { callRemote, probePage, readRawPage } from '../lib/remote.js'
+import { callRemote, probePage, readRawPage, readRemoteRoute } from '../lib/remote.js'
 import { openRemoteStream } from '../lib/stream.js'
 import { probeHost } from '../lib/probe.js'
 import { createMockHost, sessionItem } from './support/mock-host.js'
@@ -217,4 +217,48 @@ test('openRemoteStream：持续转发 ready/change，close 可收尾', async (t)
   assert.equal(mock.calls.open.endpoint, 'workspaceFiles/changes')
   assert.deepEqual(mock.calls.open.payload.args, { workspaceFileScopeId: 's1', path: '/work/a' })
   handle.close()
+})
+
+test('会话级普通路由：GET/POST 都带 cookie 转发，远端状态原样带回', async (t) => {
+  const seen = []
+  const mock = await createMockHost({
+    handle: async ({ req, res, url }) => {
+      if (url.pathname !== '/api/changes.summary' && url.pathname !== '/api/changes.open') return false
+      seen.push({ method: req.method, path: `${url.pathname}${url.search}`, cookie: String(req.headers.cookie ?? '') })
+      if (req.method === 'POST') {
+        // 0.3.0 changes.open 成功时是 204，没有正文。
+        res.writeHead(204, { 'x-dsh-open': 'unavailable' })
+        res.end()
+        return true
+      }
+      const body = JSON.stringify({ turn: 3, files: [] })
+      res.writeHead(200, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) })
+      res.end(body)
+      return true
+    },
+  })
+  t.after(() => mock.close())
+  const host = await onlineHost(mock)
+
+  const summary = await readRemoteRoute(host, '/api/changes.summary?sessionId=s1&seq=12', { timeoutMs: 3000 })
+  assert.equal(summary.ok, true)
+  assert.equal(summary.status, 200)
+  assert.match(String(summary.headers['content-type']), /application\/json/)
+  assert.equal(JSON.parse(summary.body).turn, 3)
+
+  const open = await readRemoteRoute(host, '/api/changes.open?sessionId=s1&seq=12&index=0', {
+    timeoutMs: 3000,
+    method: 'POST',
+  })
+  assert.equal(open.ok, true)
+  assert.equal(open.status, 204, '远端 204 原样带回')
+  assert.equal(open.body, '')
+
+  assert.deepEqual(seen.map((entry) => entry.method), ['GET', 'POST'], 'method 必须按调用方转发')
+  assert.equal(seen[0].path, '/api/changes.summary?sessionId=s1&seq=12', 'query 原样转发')
+  for (const entry of seen) assert.match(entry.cookie, /dsh-auth-mock=/, '转发必须带 Host cookie')
+
+  // 没有 cookie 时不发请求，直接落到 auth-required（宿主半据此触发换 cookie 重试）。
+  const anonymous = await readRemoteRoute(mock.host(), '/api/changes.summary?sessionId=s1', { timeoutMs: 3000 })
+  assert.deepEqual([anonymous.ok, anonymous.code], [false, 'auth-required'])
 })

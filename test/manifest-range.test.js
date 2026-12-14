@@ -16,13 +16,14 @@ test('engines.dsh 是范围而非钉死的版本', () => {
 })
 
 /**
- * 0.2.3 起宿主才给插件路由兜住鉴权；0.2.1/0.2.2 不再作为本机宿主。
- * 下限用 -0 是为了同时接受 0.2.3 的 alpha/rc 与正式版。
+ * 插件已按 0.3.0 的面板/契约改造（primitives Menu 定位、changes.open 路由、
+ * terminal handBack）；0.2.x 不再作为本机宿主。下限用 -0 是为了同时接受
+ * 0.3.0 的 alpha/rc 与正式版。
  */
-test('engines.dsh 只接受 0.2.3 及以后', () => {
-  assert.match(range, />=0\.2\.3-0/, `engines.dsh 下限必须是 0.2.3：${range}`)
-  assert.match(range, /<0\.3\.0-0/, `engines.dsh 上限必须停在 0.3 之前：${range}`)
-  assert.doesNotMatch(range, /0\.2\.[012]\b/, `engines.dsh 不能再接受 0.2.1/0.2.2：${range}`)
+test('engines.dsh 只接受 0.3.0 及以后', () => {
+  assert.match(range, />=0\.3\.0-0/, `engines.dsh 下限必须是 0.3.0：${range}`)
+  assert.match(range, /<0\.4\.0-0/, `engines.dsh 上限必须停在 0.4 之前：${range}`)
+  assert.doesNotMatch(range, /0\.2\./, `engines.dsh 不能再接受 0.2.x：${range}`)
 })
 
 /**
