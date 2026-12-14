@@ -14,8 +14,8 @@ import {
 } from '../lib/identity.js'
 
 test('normalizeOrigin 补 scheme、去尾斜杠、去默认端口', () => {
-  assert.equal(normalizeOrigin('192.168.3.50:3080'), 'https://192.168.3.50:3080')
-  assert.equal(normalizeOrigin('https://192.168.3.50:3080/'), 'https://192.168.3.50:3080')
+  assert.equal(normalizeOrigin('192.0.2.50:3080'), 'https://192.0.2.50:3080')
+  assert.equal(normalizeOrigin('https://192.0.2.50:3080/'), 'https://192.0.2.50:3080')
   assert.equal(normalizeOrigin('http://example.test:80'), 'http://example.test')
   assert.equal(normalizeOrigin('  https://EXAMPLE.test  '), 'https://example.test')
 })
@@ -29,11 +29,11 @@ test('normalizeOrigin 拒掉路径、查询、账号密码', () => {
 })
 
 test('hostId 对同一 origin 的不同写法稳定', () => {
-  const a = hostIdFromOrigin('https://192.168.3.50:3080')
-  const b = hostIdFromOrigin('https://192.168.3.50:3080/')
+  const a = hostIdFromOrigin('https://192.0.2.50:3080')
+  const b = hostIdFromOrigin('https://192.0.2.50:3080/')
   assert.equal(a, b)
   assert.match(a, /^h_[0-9a-f]{8}$/)
-  assert.notEqual(a, hostIdFromOrigin('http://192.168.3.50:3080'))
+  assert.notEqual(a, hostIdFromOrigin('http://192.0.2.50:3080'))
 })
 
 test('虚拟 ID 可往返，rawId 里允许冒号', () => {
@@ -64,8 +64,8 @@ test('remoteSessionId 剥掉联邦前缀，只剥合法会话前缀', () => {
 })
 
 test('workspaceName 取 basename，未知 cwd 有兜底', () => {
-  assert.equal(workspaceName('/home/nwj/Projects/dsh-multihost'), 'dsh-multihost')
-  assert.equal(workspaceName('/home/nwj/Projects/dsh-multihost/'), 'dsh-multihost')
+  assert.equal(workspaceName('/srv/projects/dsh-multihost'), 'dsh-multihost')
+  assert.equal(workspaceName('/srv/projects/dsh-multihost/'), 'dsh-multihost')
   assert.equal(workspaceName('(unknown)'), '(unknown)')
   assert.equal(workspaceName('/'), '/')
 })
@@ -120,7 +120,7 @@ test('groupSessions 带 registry：注册表驱动分组/改名标题/未分组�
     { sessionId: 's1', cwd: '/a', updatedAt: 10, projections: { values: { title: '一' } } },
     { sessionId: 's2', cwd: '/a', updatedAt: 30, projections: { values: { title: '二' } } },
     // 未归属任何注册工作区 → 未分组桶（不再按 cwd 造伪工作区）
-    { sessionId: 's3', cwd: '/home/loose', updatedAt: 50, projections: { values: { title: '三' } } },
+    { sessionId: 's3', cwd: '/srv/loose', updatedAt: 50, projections: { values: { title: '三' } } },
   ]
   const groups = groupSessions('h_1', items, registry)
 
@@ -144,7 +144,7 @@ test('groupSessions 带 registry：注册表驱动分组/改名标题/未分组�
   assert.equal(bucket.name, null)
   assert.equal(bucket.order, Number.MAX_SAFE_INTEGER)
   assert.deepEqual(bucket.sessions.map((s) => s.rawId), ['s3'])
-  assert.equal(groups.filter((g) => g.cwd === '/home/loose').length, 0)
+  assert.equal(groups.filter((g) => g.cwd === '/srv/loose').length, 0)
 })
 
 test('groupSessions 无 registry 时 archived/pinned 全 false', () => {

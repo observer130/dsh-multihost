@@ -7,7 +7,8 @@
  *   node scripts/ui-check.mjs --quick    # 日常：只验树与打开会话（约 40s）
  *   node scripts/ui-check.mjs --base <url>
  *
- * 产物：.workbuddy/tmp/ui-1-sidebar.png、ui-2-remote-expanded.png、ui-3-remote-session.png、
+ * 产物默认在 .tmp/（DSH_TEST_OUT 可覆盖）：ui-1-sidebar.png、ui-2-remote-expanded.png、
+ *       ui-3-remote-session.png、
  *       ui-4-remote-new.png、ui-5-remote-terminal.png、ui-6-remote-terminal.png、
  *       ui-7-plan-preview.png、ui-0-add-workspace.png、ui-0b-add-workspace-remote.png、
  *       ui-8-remote-workspace.png、ui-9-grouping-off.png、ui-10-settings.png、
@@ -16,13 +17,9 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { createRequire } from 'node:module'
+import { OUT, chromePath, loadPuppeteer } from './check-env.mjs'
 
-const require = createRequire('/home/nwj/.workbuddy/binaries/node/workspace/')
-const puppeteer = require('puppeteer-core')
-
-const ROOT = path.resolve(import.meta.dirname, '..')
-const OUT = path.join(ROOT, '.workbuddy/tmp')
+const puppeteer = loadPuppeteer()
 fs.mkdirSync(OUT, { recursive: true })
 
 // 联邦模式下不再影子替换，官方那条冲突噪声不会出现；Immer nr:2 是既有噪声（合成
@@ -38,7 +35,7 @@ function readBase() {
   const index = process.argv.indexOf('--base')
   if (index !== -1 && process.argv[index + 1]) return process.argv[index + 1]
   const log = path.join(OUT, 'pb-web.log')
-  if (!fs.existsSync(log)) throw new Error('没有 --base，也找不到 .workbuddy/tmp/pb-web.log')
+  if (!fs.existsSync(log)) throw new Error(`没有 --base，也找不到 ${log}`)
   const match = fs.readFileSync(log, 'utf8').match(/http:\/\/[\d.]+:\d+\/\?token=\S+/)
   if (!match) throw new Error('日志里没有带 token 的 URL')
   return match[0]
@@ -52,7 +49,7 @@ const cdpUrl = cdpIndex !== -1 ? process.argv[cdpIndex + 1] : null
 const browser = cdpUrl
   ? await puppeteer.connect({ browserURL: cdpUrl, defaultViewport: null })
   : await puppeteer.launch({
-      executablePath: '/usr/bin/google-chrome-stable',
+      executablePath: chromePath(),
       headless: 'new',
       args: ['--no-sandbox', '--disable-gpu', '--hide-scrollbars', '--font-render-hinting=none'],
     })
@@ -451,7 +448,7 @@ try {
   }
 
   // 远端「未分组」必须嵌在它所属的主机行下面（缩进 12px），不能画成顶层行：
-  // 顶层会和「本机 / nv50 / m50」同级，多台主机的同名分组也分不清来源。
+  // 顶层会和「本机 / 远端主机」同级，多台主机的同名分组也分不清来源。
   const ungroupedRows = expandedTree.groups.filter(
     (group) => !isHostRow(group) && group.text === '未分组' && group.hostId && group.hostId !== 'local',
   )
@@ -1234,7 +1231,7 @@ try {
   }
 
   // ---- 7) 计划预览：远端 session/follow 的 opening snapshot + session/page ----
-  // 用 nv50 上已归档的「计划桥测试」会话：先解档 → 点开 → 点计划卡片 → 右侧栏应出现全文。
+  // 用远端已归档的「计划桥测试」会话：先解档 → 点开 → 点计划卡片 → 右侧栏应出现全文。
   // 只读远端历史，唯一的写入是解档/回档这条测试会话（与新建会话同级）。
   if (!QUICK) {
     const planTarget = await page.evaluate(async () => {
@@ -1375,8 +1372,8 @@ try {
   // 精确匹配，不靠标题文本）→ 用 `workspace/delete` 清掉。只注册/注销目录，
   // 不写任何文件。
   if (!QUICK) {
-    // 末尾是更名前的夹具目录：远端可能还留着，做兜底。
-    const candidates = ['/tmp', '/home/nwj/multihost-ui-check', '/home/nwj/peerbar-ui-check']
+    // 候选目录必须已存在且尚未登记；可用 DSH_TEST_REMOTE_CWD 指定。
+    const candidates = [...new Set([process.env.DSH_TEST_REMOTE_CWD, '/tmp'].filter(Boolean))]
     const target = await page.evaluate(async (paths) => {
       const state = await fetch('/dsh-multihost/api/state', { credentials: 'same-origin' }).then((response) => response.json())
       for (const host of state?.hosts ?? []) {
@@ -1423,7 +1420,7 @@ try {
      * 清理这次自检登记的远端工作区。
      *
      * 除了目标路径，还要收拾「意外多出来的」：旧版对话框会拿已列出目录去登记
-     * （输入 /tmp 却创建了 /home/nwj），只按 cwd 找目标会漏掉它，让远端留下
+     * （输入一个目录却登记了它的父目录），只按 cwd 找目标会漏掉它，让远端留下
      * 一条工作区登记（还会改变侧栏的目录层级）。
      */
     const remove = async () => {
@@ -1438,9 +1435,7 @@ try {
               if (typeof workspace.workspaceId !== 'string' || !workspace.workspaceId) continue
               if (known.has(workspace.workspaceId)) continue
               if (
-                workspace.cwd === '/tmp' ||
-                workspace.cwd === '/home/nwj/multihost-ui-check' ||
-                workspace.cwd === '/home/nwj/peerbar-ui-check'
+                workspace.cwd === target.path
               ) {
                 removed.push({ cwd: workspace.cwd, skipped: '由目标清理处理' })
                 continue
@@ -1528,7 +1523,7 @@ try {
           15000,
         )
         // 直接在页面里写值 + 发回车：三击选中在无头浏览器里不可靠（会把路径
-        // 拼成 /home/nwj/tmp），键盘焦点也可能被 Modal 的 focus trap 拿走。
+        // 拼成错误路径），键盘焦点也可能被 Modal 的 focus trap 拿走。
         await page.evaluate((path) => {
           const input = document.querySelector('.dshp-pathInput')
           if (!input) return
@@ -1538,7 +1533,7 @@ try {
           input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
         }, target.path)
         // 只看 input.value 不够：值变了但目录没跳过去（回车被吞），此时点「打开」
-        // 会登记**上一个**目录（实测把 /home/nwj 当成 /tmp 注册过）。要等
+        // 会登记**上一个**目录（实测把父目录当成目标目录注册过）。要等
         // 列表真正落到目标路径（组件把 listing.path 写在 data-path 上）。
         const listed = await until(
           `列出 ${target.path}`,

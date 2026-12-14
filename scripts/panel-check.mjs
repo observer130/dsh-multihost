@@ -2,24 +2,20 @@
 /**
  * 派生面板自检：远端文档预览 + 定时任务目录。
  *
- *   node scripts/panel-check.mjs            # 用 .workbuddy/tmp/pb-web.log 里的实例
+ *   node scripts/panel-check.mjs            # 用 $DSH_TEST_OUT/pb-web.log（默认 .tmp/）里的实例
  *   node scripts/panel-check.mjs --base <url>
  *
  * 与 ui-check 分开：这两项依赖远端数据（有交付物的会话、真实任务），
  * 不是每个环境都齐；缺数据时记为 skipped，不算失败。
  *
- * 产物：.workbuddy/tmp/panel-check.json、panel-preview.png
+ * 产物：.tmp/panel-check.json、panel-preview.png（DSH_TEST_OUT 可覆盖）
  * 退出码：0 通过（含 skipped）；1 有断言失败或页面报错。
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { createRequire } from 'node:module'
+import { OUT, chromePath, loadPuppeteer } from './check-env.mjs'
 
-const require = createRequire('/home/nwj/.workbuddy/binaries/node/workspace/')
-const puppeteer = require('puppeteer-core')
-
-const ROOT = path.resolve(import.meta.dirname, '..')
-const OUT = path.join(ROOT, '.workbuddy/tmp')
+const puppeteer = loadPuppeteer()
 fs.mkdirSync(OUT, { recursive: true })
 
 function readBase() {
@@ -35,7 +31,7 @@ const base = readBase()
 const problems = []
 const result = { preview: null, schedule: null }
 const browser = await puppeteer.launch({
-  executablePath: '/usr/bin/google-chrome-stable',
+  executablePath: chromePath(),
   headless: 'new',
   args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage'],
 })

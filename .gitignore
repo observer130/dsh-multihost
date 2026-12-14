@@ -1,8 +1,8 @@
 # 依赖
 node_modules/
 
-# 本地 agent 工作区（记忆、离线文档副本等），不入库
-.workbuddy/
+# 本地自检产物（截图、日志、隔离 DSH_HOME），不入库
+.tmp/
 
 # 开发文档（计划/待办/方案/spike）只保留在本地，不推远程
 docs/

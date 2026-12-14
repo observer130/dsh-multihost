@@ -60,7 +60,7 @@ test('upgrade 先跑 guard：非回环地址直接拒，不返回 101', async ()
     {
       method: 'GET',
       headers: { host: '127.0.0.1:3080', origin: 'http://127.0.0.1:3080', 'sec-websocket-key': 'x' },
-      socket: { remoteAddress: '10.0.0.9' },
+      socket: { remoteAddress: '192.0.2.9' },
     },
     socket,
     Buffer.alloc(0),
