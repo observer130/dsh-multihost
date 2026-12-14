@@ -2,10 +2,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
+  cleanId,
   groupSessions,
   hostIdFromOrigin,
   normalizeOrigin,
   parseVirtualId,
+  remoteSessionId,
   subagentSessions,
   virtualSessionId,
   workspaceName,
@@ -39,6 +41,26 @@ test('虚拟 ID 可往返，rawId 里允许冒号', () => {
   const parsed = parseVirtualId(id)
   assert.deepEqual(parsed, { hostId: 'h_1234abcd', kind: 'sess', rawId: 'sess:1' })
   assert.equal(parseVirtualId('not-a-multihost-id'), null)
+})
+
+test('cleanId 只放行可见 ASCII，拒绝空白与超长', () => {
+  assert.equal(cleanId('  session-a  '), 'session-a')
+  assert.equal(cleanId('a.b:c_d-e'), 'a.b:c_d-e')
+  assert.equal(cleanId(''), null)
+  assert.equal(cleanId('   '), null)
+  assert.equal(cleanId('has space'), null)
+  assert.equal(cleanId('中文'), null)
+  assert.equal(cleanId(null), null)
+  assert.equal(cleanId('x'.repeat(201)), null)
+  assert.equal(cleanId('x'.repeat(200)), 'x'.repeat(200))
+})
+
+test('remoteSessionId 剥掉联邦前缀，只剥合法会话前缀', () => {
+  assert.equal(remoteSessionId('multihost:h_1:sess:session-a'), 'session-a')
+  assert.equal(remoteSessionId('session-a'), 'session-a')
+  assert.equal(remoteSessionId('multihost:h_1:ws:ws-a'), 'multihost:h_1:ws:ws-a')
+  assert.equal(remoteSessionId('prefix:sess:suffix'), 'prefix:sess:suffix')
+  assert.equal(remoteSessionId(''), null)
 })
 
 test('workspaceName 取 basename，未知 cwd 有兜底', () => {
