@@ -9,8 +9,8 @@
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-NODE="${DSH_TEST_NODE:-/home/nwj/.workbuddy/binaries/node/versions/22.22.2/bin/node}"
-DSH_BIN="/opt/dsh-desktop-linux-bin/resources/app/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js"
+NODE="${DSH_TEST_NODE:-/opt/deepseek-harness-desktop/resources/runtime/primary-runtime/dependencies/node/bin/node}"
+DSH_BIN="${DSH_TEST_DSH_BIN:-/opt/deepseek-harness-desktop/resources/app/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js}"
 PROFILE="${DSH_TEST_PROFILE:-pb-test}"
 PORT="${DSH_TEST_PORT:-3100}"
 HOME_DIR="${DSH_HOME:-$HOME/.dsh}"

@@ -23,8 +23,8 @@
 
 | 项 | 值 |
 | --- | --- |
-| 宿主 | DSH Desktop。实际版本用下文的 runtime `bin.js --version` 现查；兼容范围只在 `package.json` 的 `engines.dsh`（`>=0.2.3-0 <0.3.0-0`）声明。 |
-| 自带运行时 | `/opt/dsh-desktop-linux-bin/resources/runtime` — Node 24.22.3 / pnpm 11.28.5 |
+| 宿主 | DSH Desktop。实际版本用下文的 runtime `bin.js --version` 现查；兼容范围只在 `package.json` 的 `engines.dsh`（`>=0.3.0-0 <0.4.0-0`）声明。 |
+| 自带运行时 | `/opt/deepseek-harness-desktop/resources/runtime` — Node 24.22.3 / pnpm 11.28.5 |
 | profile | `~/.dsh/profiles/desktop`，**由 Electron 独占**，CLI 无法管理 |
 | 限制 | agent shell 有 `ulimit -v 4GB`，不要从里面直接起 dsh 进程 |
 
@@ -42,13 +42,13 @@ for f in lib/*.js; do node --check "$f" || break; done
 # 客户端代码变化后重载窗口；宿主代码变化后重启 DSH Desktop
 
 # 只读查看组合层（只能碰非 desktop profile）
-RT=/opt/dsh-desktop-linux-bin/resources/runtime
-export DSH_DESKTOP_NODE_EXECUTABLE=/opt/dsh-desktop-linux-bin/deepseek-harness
+RT=/opt/deepseek-harness-desktop/resources/runtime
+export DSH_DESKTOP_NODE_EXECUTABLE=/opt/deepseek-harness-desktop/deepseek-harness
 
 # 宿主实际版本（兼容范围见 package.json 的 engines.dsh，文档不记死版本号）
-$RT/bin/node /opt/dsh-desktop-linux-bin/resources/app/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js --version
+$RT/bin/node /opt/deepseek-harness-desktop/resources/app/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js --version
 
-$RT/bin/node /opt/dsh-desktop-linux-bin/resources/app/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js \
+$RT/bin/node /opt/deepseek-harness-desktop/resources/app/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js \
   --profile web --dump-config | grep -A4 'dsh-multihost'
 
 # 打自己的路由（端口随机：ss -ltnp | grep deepseek-harness，或页面 console 里读 location.origin）
@@ -75,7 +75,7 @@ lib/index.js     宿主半入口：config 校验、路由装配、生命周期
 lib/config.js    注册表与缓存读写（0600、原子替换）
 lib/guard.js     回环 + 同源栅栏（P0-5 的地基）
 lib/identity.js  origin 归一化、hostId、虚拟 ID、cwd → 工作区
-lib/assets.js    远端会话级只读路由白名单（交付物卡片的 changes.summary / changes.diff）
+lib/assets.js    远端会话级路由白名单（交付物卡片的 changes.summary / changes.diff / changes.open）
 lib/events.js    $events 转发桥（审批/提问的 waterfall；emit 帧不转发）
 lib/open.js      远端 cwd → VS Code Remote-SSH URI 的打开器（路径白名单）
 lib/reading.js   远端 reading records：从 session/page 的 turn/end 推导已读/未读
@@ -111,7 +111,7 @@ docs/            意图.md / 架构.md / 插件开发规范.md / 远端终端.md
    影子替换下的一堆历史坑（子座位接不回来、`renderSlot` 注入失败）只留在 `docs/archive/`。
 2. **0.2.3 起宿主给路由兜了第一层鉴权**：`ctx.webServer.register` / `registerUpgrade`
    默认 `auth:'required'`（Host/Origin 栅栏 403 + 浏览器 cookie 401/503），匿名路由须显式
-   `auth:'anonymous'`（本项目只有 `/api/health`）。`engines.dsh` 已限定 0.2.3+，本项目所有
+   `auth:'anonymous'`（本项目只有 `/api/health`）。`engines.dsh` 已限定 0.3.0+，本项目所有
    数据路由/升级都显式写 `auth:'required'`；同源/回环 guard 仍然自己写，作为第二层防御。
 3. `/api` 不是 REST：`POST /api/<namespace>/<method>` + `{ args }`，流式走 WS `/api/remote.mux`。
    插件自己的双工通道用 `ctx.webServer.registerUpgrade`（已核实，证据版本见插件规范 §12）；
