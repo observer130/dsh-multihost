@@ -1,6 +1,6 @@
 # AGENTS.md
 
-给 coding agent 的工作说明。人类向的项目介绍在 [README.md](README.md)；dsh 插件 API 的事实基线在 [docs/插件开发规范.md](docs/插件开发规范.md)。
+给 coding agent 的工作说明。人类向的项目介绍在 [README.md](README.md)（中文版 [README.zh.md](README.zh.md)）；dsh 插件 API 的事实基线在 [docs/插件开发规范.md](docs/插件开发规范.md)。
 
 ## 项目速览
 
@@ -23,15 +23,15 @@
 
 | 项 | 值 |
 | --- | --- |
-| 宿主 | DSH Desktop（本机唯一安装）。实际版本用 `dsh --version` 现查；兼容范围只在 `package.json` 的 `engines.dsh`（`^0.2.1-rc.1`）声明。远端 Host 同为 0.2.x，0.2.1/0.2.2 的 RPC 差异已双路兼容 |
-| 自带运行时 | `/opt/dsh-desktop-linux-bin/resources/runtime` — Node 24.22.3 / pnpm 11.28.5 |
+| 宿主 | DSH Desktop。实际版本用下文的 runtime `bin.js --version` 现查；兼容范围只在 `package.json` 的 `engines.dsh`（`>=0.3.0-0 <0.4.0-0`）声明。 |
+| 自带运行时 | `/opt/deepseek-harness-desktop/resources/runtime` — Node 24.22.3 / pnpm 11.28.5 |
 | profile | `~/.dsh/profiles/desktop`，**由 Electron 独占**，CLI 无法管理 |
 | 限制 | agent shell 有 `ulimit -v 4GB`，不要从里面直接起 dsh 进程 |
 
 兼容性只有 `engines.dsh` 一处声明：文档不记宿主的具体版本号，常规升级（含 `-rc`）不产生文档改动，
 宿主版本现查即可。只有出现不兼容时才动这个范围，并同步引用它的那几处（README、本文件、插件规范文首）。
 
-装插件**只能走桌面版 UI**：侧栏「插件」→ 标题旁箭头 → 安装第三方插件 → 填 `/home/nwj/Projects/dsh-peerbar`。任何 `dsh plugin --profile desktop ...` 都会报 `profile "desktop" is managed exclusively by the Electron application`。
+装插件**只能走桌面版 UI**：侧栏「插件」→ 标题旁箭头 → 安装第三方插件 → 填 `/home/nwj/Projects/dsh-multihost`。任何 `dsh plugin --profile desktop ...` 都会报 `profile "desktop" is managed exclusively by the Electron application`。
 
 ## 命令
 
@@ -42,13 +42,13 @@ for f in lib/*.js; do node --check "$f" || break; done
 # 客户端代码变化后重载窗口；宿主代码变化后重启 DSH Desktop
 
 # 只读查看组合层（只能碰非 desktop profile）
-RT=/opt/dsh-desktop-linux-bin/resources/runtime
-export DSH_DESKTOP_NODE_EXECUTABLE=/opt/dsh-desktop-linux-bin/deepseek-harness
+RT=/opt/deepseek-harness-desktop/resources/runtime
+export DSH_DESKTOP_NODE_EXECUTABLE=/opt/deepseek-harness-desktop/deepseek-harness
 
 # 宿主实际版本（兼容范围见 package.json 的 engines.dsh，文档不记死版本号）
-$RT/bin/node /opt/dsh-desktop-linux-bin/resources/app/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js --version
+$RT/bin/node /opt/deepseek-harness-desktop/resources/app/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js --version
 
-$RT/bin/node /opt/dsh-desktop-linux-bin/resources/app/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js \
+$RT/bin/node /opt/deepseek-harness-desktop/resources/app/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js \
   --profile web --dump-config | grep -A4 'dsh-multihost'
 
 # 打自己的路由（端口随机：ss -ltnp | grep deepseek-harness，或页面 console 里读 location.origin）
@@ -74,16 +74,21 @@ npm pack
 lib/index.js     宿主半入口：config 校验、路由装配、生命周期
 lib/config.js    注册表与缓存读写（0600、原子替换）
 lib/guard.js     回环 + 同源栅栏（P0-5 的地基）
-lib/identity.js  origin 归一化、hostId、虚拟 ID、cwd → 工作区
-lib/assets.js    远端会话级只读路由白名单（交付物卡片的 changes.summary / changes.diff）
+lib/identity.js  origin 归一化、hostId、虚拟 ID、远端 id 清洗、cwd → 工作区
+lib/assets.js    远端会话级路由白名单（交付物卡片的 changes.summary / changes.diff / changes.open）
 lib/events.js    $events 转发桥（审批/提问的 waterfall；emit 帧不转发）
+lib/open.js      远端 cwd → VS Code Remote-SSH URI 的打开器（路径白名单）
+lib/reading.js   远端 reading records：从 session/page 的 turn/end 推导已读/未读
 lib/remote.js    令牌换 cookie、RPC 信封、session/list、分页、错误分类
 lib/rpc.js       远端 RPC 白名单（/hosts/<id>/rpc 只放行这张表）
 lib/stream.js    Remote 流通道：workspace/follow 归档集、workspaceFiles/changes（SSE）、
                  双工 terminal/attach（send/close）、session/control 控制流、session/follow 历史流
-lib/control.js   session/control 单向 WS 桥（计划/提问投影）
+lib/bridge.js    只读 WS 桥公共实现：握手/guard/帧上限/ping-pong/关闭收尾
+lib/ws.js        WS 服务端握手校验（升级头/版本/key）与拒绝响应，七条 upgrade 路由共用
+lib/control.js   session/control + sessionStatus/follow 只读 WS 桥（投影/已读状态）
 lib/follow.js    session/follow 单向 WS 桥（计划预览的 opening snapshot）
 lib/jobs.js      job/list + job/follow 单向 WS 桥（后台任务名册/输出，只读）
+lib/forge.js     forgePanel/follow 单向 WS 桥（会话面板「环境」卡片：分支/工作树/变更请求）
 lib/terminal.js  远端终端 WS 代理：浏览器 ↔ 本机 ↔ 远端 mux，端点白名单 + 帧转发
 lib/probe.js     探活状态机与退避
 lib/peers.js     每 Host 的快照编排、调度与缓存
@@ -107,8 +112,8 @@ docs/            意图.md / 架构.md / 插件开发规范.md / 远端终端.md
    影子替换下的一堆历史坑（子座位接不回来、`renderSlot` 注入失败）只留在 `docs/archive/`。
 2. **0.2.3 起宿主给路由兜了第一层鉴权**：`ctx.webServer.register` / `registerUpgrade`
    默认 `auth:'required'`（Host/Origin 栅栏 403 + 浏览器 cookie 401/503），匿名路由须显式
-   `auth:'anonymous'`（本项目只有 `/api/health`）。但 `engines.dsh` 仍覆盖 0.2.1，旧宿主上
-   `/dsh-multihost/api/*` 是裸的——同源/回环 guard 必须一直自己写，0.2.3 上是第二层。
+   `auth:'anonymous'`（本项目只有 `/api/health`）。`engines.dsh` 已限定 0.3.0+，本项目所有
+   数据路由/升级都显式写 `auth:'required'`；同源/回环 guard 仍然自己写，作为第二层防御。
 3. `/api` 不是 REST：`POST /api/<namespace>/<method>` + `{ args }`，流式走 WS `/api/remote.mux`。
    插件自己的双工通道用 `ctx.webServer.registerUpgrade`（已核实，证据版本见插件规范 §12）；
    反向方向本插件是 WS 服务端，服务端帧**不得加掩码**。
@@ -172,7 +177,7 @@ DSH_HOME="$PWD/.workbuddy/dsh-home" DSH_TEST_PORT=3103 scripts/dev-server.sh
 # 2) 自动验收：登录 → 截图侧栏 → 展开远端组 → 点开会话 → 再截图 → 断言
 node scripts/ui-check.mjs --quick   # 日常：不建会话、不发消息、不调真模型（约 40s）
 node scripts/ui-check.mjs           # 发布前全量：远端新建会话 + 真模型回复 + 计划预览（≤180s）
-node scripts/panel-check.mjs        # 派生面板：远端文档预览 + 自动化任务页（只读本机任务）
+node scripts/panel-check.mjs        # 派生面板：远端文档预览 + 自动化任务页 + 官方会话面板分栏
                                     # + 子代理目录（标题/用量/耗时、点开子会话）
 ```
 
@@ -193,7 +198,7 @@ node scripts/panel-check.mjs        # 派生面板：远端文档预览 + 自动
 - **改完必须自己看图**（Read 图片），确认视觉与原生一致，再决定下一步。
 - 宿主半改动要重启 `dev-server.sh`；客户端改动刷新页面即可（脚本每次新开页面）。
 - `dev-server.sh` 每次启动会把测试 profile 的 `node_modules/dsh-multihost` 软链重指到**当前工作树**；
-  没有这一步，复制来的 profile 会去加载 `/home/nwj/Projects/dsh-peerbar`，自检绿了也没验证本次改动。
+  没有这一步，复制来的 profile 会去加载 `/home/nwj/Projects/dsh-multihost`，自检绿了也没验证本次改动。
 
 ## 边界
 

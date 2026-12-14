@@ -9,8 +9,8 @@
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-NODE="${DSH_TEST_NODE:-/home/nwj/.workbuddy/binaries/node/versions/22.22.2/bin/node}"
-DSH_BIN="/opt/dsh-desktop-linux-bin/resources/app/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js"
+NODE="${DSH_TEST_NODE:-/opt/deepseek-harness-desktop/resources/runtime/primary-runtime/dependencies/node/bin/node}"
+DSH_BIN="${DSH_TEST_DSH_BIN:-/opt/deepseek-harness-desktop/resources/app/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js}"
 PROFILE="${DSH_TEST_PROFILE:-pb-test}"
 PORT="${DSH_TEST_PORT:-3100}"
 HOME_DIR="${DSH_HOME:-$HOME/.dsh}"
@@ -29,37 +29,38 @@ if [ ! -d "$HOME_DIR/profiles/$PROFILE" ]; then
   cp -r "$HOME_DIR/profiles/desktop" "$HOME_DIR/profiles/$PROFILE"
 fi
 
-# 更名后 profile 按包名索引插件，旧的依赖键与组合项要一起改，
+# profile 按包名索引插件：旧名要迁到新名，依赖里的 link: 也要钉到当前检出目录，
 # 否则新名字的插件根本不会被加载，自检会变成验一个不存在的插件。
 PROFILE_PKG="$HOME_DIR/profiles/$PROFILE/package.json"
-if [ -f "$PROFILE_PKG" ] && grep -q 'dsh-peerbar' "$PROFILE_PKG"; then
-  echo "把测试 profile 的 dsh-peerbar 改成 dsh-multihost" >&2
+if [ -f "$PROFILE_PKG" ] && ! grep -qF "\"dsh-multihost\": \"link:$ROOT\"" "$PROFILE_PKG"; then
+  echo "把测试 profile 的插件依赖重指到 $ROOT" >&2
   "$NODE" -e '
     const fs = require("node:fs")
     const [file, target] = process.argv.slice(1)
     const pkg = JSON.parse(fs.readFileSync(file, "utf8"))
     const deps = pkg.dependencies ?? {}
-    if (deps["dsh-peerbar"]) {
-      deps["dsh-multihost"] = target
-      delete deps["dsh-peerbar"]
-    }
+    delete deps["dsh-peerbar"]
+    deps["dsh-multihost"] = target
     pkg.dependencies = deps
     const bundles = pkg.dsh?.profile?.bundles
     if (Array.isArray(bundles)) {
-      pkg.dsh.profile.bundles = bundles.map((name) => (name === "dsh-peerbar" ? "dsh-multihost" : name))
+      const mapped = bundles.map((name) => (name === "dsh-peerbar" ? "dsh-multihost" : name))
+      if (!mapped.includes("dsh-multihost")) mapped.push("dsh-multihost")
+      pkg.dsh.profile.bundles = mapped
     }
     fs.writeFileSync(file, `${JSON.stringify(pkg, null, 2)}\n`)
   ' "$PROFILE_PKG" "link:$ROOT"
 fi
 
-# 复制过来的 profile 里，dsh-multihost 是指向别处 checkout 的软链（比如
-# /home/nwj/Projects/dsh-peerbar）。不重指就会「自检绿了但验的不是本次改动」，
+# 复制过来的 profile 里，dsh-multihost 是指向别处 checkout 的软链（比如旧检出目录）。
+# 不重指就会「自检绿了但验的不是本次改动」，
 # 所以每次启动都把它钉到当前工作树。
 LINK="$HOME_DIR/profiles/$PROFILE/node_modules/dsh-multihost"
 OLD_LINK="$HOME_DIR/profiles/$PROFILE/node_modules/dsh-peerbar"
 [ -L "$OLD_LINK" ] && rm -f "$OLD_LINK"
 if [ -L "$LINK" ] || [ -e "$LINK" ]; then
-  CURRENT="$(readlink -f "$LINK" 2>/dev/null || true)"
+  # 用原始链接值比较：旧链接可能经过兼容软链仍解析到同一目录，但它指的不是新路径。
+  CURRENT="$(readlink "$LINK" 2>/dev/null || true)"
   if [ "$CURRENT" != "$ROOT" ]; then
     echo "把测试 profile 的 dsh-multihost 重指到当前工作树：$ROOT" >&2
     ln -sfn "$ROOT" "$LINK"

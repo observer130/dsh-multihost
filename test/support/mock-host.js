@@ -86,7 +86,7 @@ export function sessionItem({ id = 's1', title = '会话', cwd = '/work/a', upda
  * @param {string[]} [options.pinnedSessionIds]
  * @param {number} [options.asOfSeq] `session/projections` 的 asOfSeq，默认 120。
  * @param {boolean} [options.baselineError] mux 首帧改发 error 帧。
- * @param {boolean} [options.compatError] `session/modelCatalog` 返回 gateway 错误。
+ * @param {boolean} [options.compatError] `models/catalog` 返回 gateway 错误。
  * @param {boolean} [options.rejectApi] `/api/*` 一律 403。
  * @param {string} [options.pageBody] `/` 的响应体，默认带 dsh 字样。
  * @param {string} [options.pageType] `/` 的 content-type。
@@ -255,7 +255,7 @@ export async function createMockHost(options = {}) {
         return
       }
 
-      if (endpoint === 'session/modelCatalog') {
+      if (endpoint === 'models/catalog' || endpoint === 'session/modelCatalog') {
         if (options.compatError) {
           sendJson(res, 200, {
             result: { ok: false, error: { code: 'gateway/unknown-method', message: 'no such method' } },

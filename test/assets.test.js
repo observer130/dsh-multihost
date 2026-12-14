@@ -1,23 +1,33 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { ASSET_PATHS, readAssetTarget } from '../lib/assets.js'
+import { ASSET_PATHS, assetMethods, readAssetTarget } from '../lib/assets.js'
 
-test('白名单只有交付物卡片的两条只读路由', () => {
-  assert.deepEqual([...ASSET_PATHS].sort(), ['/api/changes.diff', '/api/changes.summary'])
+test('白名单只有交付物卡片的三条会话级路由', () => {
+  assert.deepEqual([...ASSET_PATHS].sort(), ['/api/changes.diff', '/api/changes.open', '/api/changes.summary'])
 })
 
-test('摘要与对比的 pathname+search 原样放行', () => {
+test('只有 changes.open 放行 POST，摘要与对比只读', () => {
+  assert.deepEqual(assetMethods('/api/changes.summary'), ['GET'])
+  assert.deepEqual(assetMethods('/api/changes.diff'), ['GET'])
+  assert.deepEqual(assetMethods('/api/changes.open'), ['GET', 'POST'])
+  assert.deepEqual(assetMethods('/api/present.open'), [])
+})
+
+test('摘要、对比与「打开文件」的 pathname+search 原样放行', () => {
   const summary = readAssetTarget('/api/changes.summary?sessionId=session-abc&seq=12')
   assert.deepEqual(summary, { ok: true, value: '/api/changes.summary?sessionId=session-abc&seq=12' })
 
   const diff = readAssetTarget('/api/changes.diff?sessionId=session-abc&seq=12&index=0')
   assert.deepEqual(diff, { ok: true, value: '/api/changes.diff?sessionId=session-abc&seq=12&index=0' })
+
+  // 0.3.0：打开动作（POST 由宿主路由层按 method 转发，白名单只校验路径）。
+  const open = readAssetTarget('/api/changes.open?sessionId=session-abc&seq=12&index=0')
+  assert.deepEqual(open, { ok: true, value: '/api/changes.open?sessionId=session-abc&seq=12&index=0' })
 })
 
 test('白名单之外的路径一律拒绝', () => {
   for (const raw of [
-    '/api/changes.open?sessionId=session-abc&seq=12',
     '/api/present.open?sessionId=session-abc&seq=12&index=0',
     '/api/session/prompt',
     '/api/changes.summary.evil',
