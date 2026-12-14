@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # 宿主版本兼容性检查。
 #
-#   bash scripts/compat-check.sh            # 用 /opt 下的 DSH Desktop
-#   DSH_APP=/path/to/app bash scripts/compat-check.sh
+#   DSH_APP=/path/to/resources/app bash scripts/compat-check.sh
 #
 # 检查本插件依赖的「宿主契约」是否还在：
 #   1. lib/rpc.js 白名单里的每个端点
@@ -17,9 +16,13 @@
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-APP="${DSH_APP:-/opt/dsh-desktop-linux-bin/resources/app}"
+APP="${DSH_APP:-}"
 PKGS="$APP/dsh/node_modules/@deepseek-ai"
 
+if [ -z "$APP" ]; then
+  echo "DSH_APP 未设置：指向 DSH Desktop 的 resources/app 目录" >&2
+  exit 1
+fi
 if [ ! -d "$PKGS" ]; then
   echo "找不到宿主包目录：$PKGS" >&2
   echo "用 DSH_APP 指向 DSH Desktop 的 resources/app 目录" >&2

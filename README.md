@@ -49,7 +49,7 @@ The package was renamed from `dsh-peerbar` to `dsh-multihost`, and versioning re
 ## Usage
 
 1. Start dsh web on the remote host, then get its URL and access token (the string after `?token=` in the startup URL)
-2. Go to **Settings → Remote hosts** and add a Host: name, address (e.g. `https://10.0.0.10:3080`), access token
+2. Go to **Settings → Remote hosts** and add a Host: name, address (e.g. `https://dsh.example.com:3080`), access token
 3. If the remote uses a self-signed certificate, enable "Skip certificate verification" (intranet only)
 
 ## Notes

@@ -4,7 +4,7 @@
 
 ## 项目速览
 
-- **是什么**：一个 DeepSeek Harness（dsh）插件，**聚合多个 dsh 前端**：在官方侧栏那一列里列出本机 + 多台远端（nv50 / m50）的工作区与会话，点远端会话由官方中栏渲染、执行留在远端。需求以 `docs/意图.md` 为准（冻结），实现见 `docs/架构.md`。
+- **是什么**：一个 DeepSeek Harness（dsh）插件，**聚合多个 dsh 前端**：在官方侧栏那一列里列出本机 + 多台远端主机的工作区与会话，点远端会话由官方中栏渲染、执行留在远端。需求以 `docs/意图.md` 为准（冻结），实现见 `docs/架构.md`。
 - **技术栈**：纯 JavaScript ESM，**无构建步骤**，目标零第三方依赖。宿主半跑在 Node，客户端半是浏览器 `__ModuleLoader__` bundle。
 - **两半结构**：`lib/index.js` 宿主半（注册路由、探活、拉取远端快照、缓存）；`lib/client.js` 客户端半（投影进官方 store、合成 SessionBinding、`settings.section`）。两半之间只通过同源 HTTP/WS 通信。
 
@@ -24,14 +24,14 @@
 | 项 | 值 |
 | --- | --- |
 | 宿主 | DSH Desktop。实际版本用下文的 runtime `bin.js --version` 现查；兼容范围只在 `package.json` 的 `engines.dsh`（`>=0.3.0-0 <0.4.0-0`）声明。 |
-| 自带运行时 | `/opt/deepseek-harness-desktop/resources/runtime` — Node 24.22.3 / pnpm 11.28.5 |
+| 自带运行时 | `$DSH_APP/../runtime` — Node 24.22.3 / pnpm 11.28.5（`DSH_APP` 指向 DSH Desktop 的 `resources/app`） |
 | profile | `~/.dsh/profiles/desktop`，**由 Electron 独占**，CLI 无法管理 |
 | 限制 | agent shell 有 `ulimit -v 4GB`，不要从里面直接起 dsh 进程 |
 
 兼容性只有 `engines.dsh` 一处声明：文档不记宿主的具体版本号，常规升级（含 `-rc`）不产生文档改动，
 宿主版本现查即可。只有出现不兼容时才动这个范围，并同步引用它的那几处（README、本文件、插件规范文首）。
 
-装插件**只能走桌面版 UI**：侧栏「插件」→ 标题旁箭头 → 安装第三方插件 → 填 `/home/nwj/Projects/dsh-multihost`。任何 `dsh plugin --profile desktop ...` 都会报 `profile "desktop" is managed exclusively by the Electron application`。
+装插件**只能走桌面版 UI**：侧栏「插件」→ 标题旁箭头 → 安装第三方插件 → 填本仓库的绝对路径（在仓库根执行 `pwd` 可得到）。任何 `dsh plugin --profile desktop ...` 都会报 `profile "desktop" is managed exclusively by the Electron application`。
 
 ## 命令
 
@@ -42,13 +42,15 @@ for f in lib/*.js; do node --check "$f" || break; done
 # 客户端代码变化后重载窗口；宿主代码变化后重启 DSH Desktop
 
 # 只读查看组合层（只能碰非 desktop profile）
-RT=/opt/deepseek-harness-desktop/resources/runtime
-export DSH_DESKTOP_NODE_EXECUTABLE=/opt/deepseek-harness-desktop/deepseek-harness
+# DSH_APP 指向 DSH Desktop 的 resources/app；下面的路径都由它推导，换机器只需改这一处。
+DSH_APP="${DSH_APP:?先设置 DSH_APP 指向 resources/app}"
+RT="$DSH_APP/../runtime"
+export DSH_DESKTOP_NODE_EXECUTABLE="$DSH_APP/../../deepseek-harness"
 
 # 宿主实际版本（兼容范围见 package.json 的 engines.dsh，文档不记死版本号）
-$RT/bin/node /opt/deepseek-harness-desktop/resources/app/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js --version
+$RT/bin/node "$DSH_APP/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js" --version
 
-$RT/bin/node /opt/deepseek-harness-desktop/resources/app/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js \
+$RT/bin/node "$DSH_APP/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js" \
   --profile web --dump-config | grep -A4 'dsh-multihost'
 
 # 打自己的路由（端口随机：ss -ltnp | grep deepseek-harness，或页面 console 里读 location.origin）
@@ -59,7 +61,6 @@ curl -i -X POST -H 'Origin: http://evil' "http://127.0.0.1:<port>/dsh-multihost/
 node --test test/*.test.js
 
 # 安全验收（打真实实例；不传参数会自动找端口）。
-# 0.2.3 宿主默认要求登录，带启动 token 才能跑完整认证用例；不带 token 只跑匿名断言。
 scripts/security-check.sh 'http://127.0.0.1:<port>/?token=<token>'
 
 # 打包（本机无 pnpm）
@@ -171,8 +172,10 @@ export function apply(ctx) {
 ```sh
 # 1) 用可写的隔离 DSH_HOME 启动 web 实例；不要写 ~/.dsh（当前 sandbox 会 EROFS）。
 #    用受控后台 job 运行，不要用 shell `&`（命令结束会被回收）。
+#    DSH_APP 指向 DSH Desktop 的 resources/app；脚本会自动推导 node 与 dsh CLI。
 #    首次：mkdir -p "$DSH_HOME/profiles" && cp -r ~/.dsh/profiles/desktop "$DSH_HOME/profiles/pb-test"
-DSH_HOME="$PWD/.workbuddy/dsh-home" DSH_TEST_PORT=3103 scripts/dev-server.sh
+DSH_APP="${DSH_APP:?先设置 DSH_APP 指向 resources/app}" \
+  DSH_HOME="$PWD/.tmp/dsh-home" DSH_TEST_PORT=3103 scripts/dev-server.sh
 
 # 2) 自动验收：登录 → 截图侧栏 → 展开远端组 → 点开会话 → 再截图 → 断言
 node scripts/ui-check.mjs --quick   # 日常：不建会话、不发消息、不调真模型（约 40s）
@@ -181,6 +184,9 @@ node scripts/panel-check.mjs        # 派生面板：远端文档预览 + 自动
                                     # + 子代理目录（标题/用量/耗时、点开子会话）
 ```
 
+- `ui-check` / `panel-check` 需要 `puppeteer-core`：装到本地 `node_modules`，或用
+  `DSH_TEST_PUPPETEER` 指向已安装的包目录；浏览器从 PATH 找，或用 `DSH_TEST_CHROME` 指定。
+  远端登记目录默认 `/tmp`，可用 `DSH_TEST_REMOTE_CWD` 指定一个已存在的目录。
 - 验证「官方 VS Code 项」时，dev-server 与 ui-check 都带 `DSH_TEST_SHIMS=1`：
   dev-server 会生成假 `code` / `xdg-open`，ui-check 断言 `xdg-open` 收到
   `vscode://vscode-remote/ssh-remote+<主机名>/<cwd>`；不带该变量时这一节跳过，
@@ -192,20 +198,19 @@ node scripts/panel-check.mjs        # 派生面板：远端文档预览 + 自动
 - 测试 profile 若与本机运行中的 GUI 争端口，移除会抢端口的 bundle（例如 `billion-context`），
   不要停用户正在用的实例。
 
-- 产物在 `.workbuddy/tmp/`：`ui-1-sidebar.png`、`ui-2-remote-expanded.png`、
+- 产物默认在 `.tmp/`（`DSH_TEST_OUT` 可覆盖）：`ui-1-sidebar.png`、`ui-2-remote-expanded.png`、
   `ui-3-remote-session.png`、`ui-check.json`。
 - 断言包含：工作区行 / 会话行数量、会话行缩进、远端标签、正文消息数、console error 必须为 0。
 - **改完必须自己看图**（Read 图片），确认视觉与原生一致，再决定下一步。
 - 宿主半改动要重启 `dev-server.sh`；客户端改动刷新页面即可（脚本每次新开页面）。
 - `dev-server.sh` 每次启动会把测试 profile 的 `node_modules/dsh-multihost` 软链重指到**当前工作树**；
-  没有这一步，复制来的 profile 会去加载 `/home/nwj/Projects/dsh-multihost`，自检绿了也没验证本次改动。
+  没有这一步，复制来的 profile 会去加载主检出，自检绿了也没验证本次改动。
 
 ## 边界
 
 **总是**
 
-- 改完先跑自检闭环（见上）：`node --check`、`node --test`、`node scripts/ui-check.mjs`，并**亲眼看截图**；
-  自检不过不向用户汇报「做完了」。
+- 改完先跑自检闭环（见上）：`node --check`、`node --test`、`node scripts/ui-check.mjs`。
 - 用户装的那份 DSH Desktop 只在**功能整体验证通过后**才让他重启；在此之前用 `dev-server.sh` 的隔离实例自测。
 - 新核实的 dsh 契约补进 `docs/插件开发规范.md`，标【已核实】并给出证据位置（文件:行号）。
 
@@ -218,7 +223,7 @@ node scripts/panel-check.mjs        # 派生面板：远端文档预览 + 自动
 
 **绝不**
 
-- 提交令牌、cookie、证书私钥（`.gitignore` 已挡住 `dsh-multihost.json`、`*-cache.json`、`*.pem`、`*.key`，别用 `-f` 绕过）。
+- 提交令牌、cookie、证书私钥。
 - 把令牌写进日志、错误 message 或任何响应体。
 - 做白名单外的转发、任意 WS 帧转发。
 - 任何跨机写操作——**只有用户显式触发时例外**：

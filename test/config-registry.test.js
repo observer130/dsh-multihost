@@ -53,13 +53,13 @@ test('readRegistry: 新文件名不存在时读回 2.0 之前的 dsh-peerbar.jso
   try {
     await fs.writeFile(
       join(dir, 'dsh-peerbar.json'),
-      JSON.stringify({ version: 1, hosts: [{ origin: 'http://10.0.0.9:3080', name: 'nv50' }] }),
+      JSON.stringify({ version: 1, hosts: [{ origin: 'http://192.0.2.9:3080', name: 'host-a' }] }),
       'utf8',
     )
     const registry = await readRegistry()
     assert.equal(registry.corrupt, undefined)
     assert.equal(registry.hosts.length, 1)
-    assert.equal(registry.hosts[0].name, 'nv50')
+    assert.equal(registry.hosts[0].name, 'host-a')
   } finally {
     if (previous === undefined) delete process.env.DSH_HOME
     else process.env.DSH_HOME = previous
@@ -74,12 +74,12 @@ test('readRegistry: 新旧文件都在时以新文件为准', async () => {
   try {
     await fs.writeFile(
       join(dir, 'dsh-peerbar.json'),
-      JSON.stringify({ version: 1, hosts: [{ origin: 'http://10.0.0.9:3080', name: 'old' }] }),
+      JSON.stringify({ version: 1, hosts: [{ origin: 'http://192.0.2.9:3080', name: 'old' }] }),
       'utf8',
     )
     await fs.writeFile(
       registryPath(),
-      JSON.stringify({ version: 1, hosts: [{ origin: 'http://10.0.0.10:3080', name: 'new' }] }),
+      JSON.stringify({ version: 1, hosts: [{ origin: 'http://192.0.2.10:3080', name: 'new' }] }),
       'utf8',
     )
     const registry = await readRegistry()

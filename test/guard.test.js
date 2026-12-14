@@ -12,7 +12,7 @@ test('isLoopbackAddress 认 IPv4 / IPv6 / IPv4-mapped', () => {
   assert.equal(isLoopbackAddress('127.5.6.7'), true)
   assert.equal(isLoopbackAddress('::1'), true)
   assert.equal(isLoopbackAddress('::ffff:127.0.0.1'), true)
-  assert.equal(isLoopbackAddress('192.168.3.50'), false)
+  assert.equal(isLoopbackAddress('192.0.2.50'), false)
   assert.equal(isLoopbackAddress('localhost'), false)
   assert.equal(isLoopbackAddress(undefined), false)
 })
@@ -32,7 +32,7 @@ test('回环 GET 放行', () => {
 
 test('非回环对端一律拒', () => {
   const result = checkRequest(
-    req({ headers: { host: '127.0.0.1:3080' }, remoteAddress: '192.168.3.9' }),
+    req({ headers: { host: '127.0.0.1:3080' }, remoteAddress: '192.0.2.9' }),
     { methods: ['GET'] },
   )
   assert.equal(result.ok, false)

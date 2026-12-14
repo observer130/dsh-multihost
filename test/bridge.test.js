@@ -114,7 +114,7 @@ async function openBridge(t) {
 test('拒绝非回环请求，不进入流代理', async () => {
   const upgrade = upgradeOf()
   const socket = fakeSocket()
-  await upgrade(request('/x?hostId=h1', { remoteAddress: '10.0.0.1' }), socket, null)
+  await upgrade(request('/x?hostId=h1', { remoteAddress: '192.0.2.1' }), socket, null)
   assert.match(String(socket.state.writes[0]), /^HTTP\/1\.1 403/)
   assert.equal(socket.state.destroyed, true)
 })

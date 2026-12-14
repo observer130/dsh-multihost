@@ -1,20 +1,44 @@
 #!/usr/bin/env bash
 # 起一个隔离 profile 的 dsh web 实例，专供 scripts/ui-check.mjs 自检。
 #
-#   scripts/dev-server.sh > .workbuddy/tmp/pb-web.log 2>&1 &
+#   DSH_APP=/path/to/resources/app scripts/dev-server.sh > .tmp/pb-web.log 2>&1 &
 #
 # 首次会自动把 ~/.dsh/profiles/desktop 复制成 ~/.dsh/profiles/pb-test。
 # 端口默认 3100，可用 DSH_TEST_PORT 覆盖。
+# DSH_APP 指向桌面版 resources/app 时自动推导 node 与 dsh CLI；
+# 也可用 DSH_TEST_NODE / DSH_TEST_DSH_BIN 显式覆盖。
 
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-NODE="${DSH_TEST_NODE:-/opt/deepseek-harness-desktop/resources/runtime/primary-runtime/dependencies/node/bin/node}"
-DSH_BIN="${DSH_TEST_DSH_BIN:-/opt/deepseek-harness-desktop/resources/app/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js}"
+OUT_DIR="${DSH_TEST_OUT:-$ROOT/.tmp}"
+APP="${DSH_APP:-}"
+NODE="${DSH_TEST_NODE:-}"
+DSH_BIN="${DSH_TEST_DSH_BIN:-}"
 PROFILE="${DSH_TEST_PROFILE:-pb-test}"
 PORT="${DSH_TEST_PORT:-3100}"
 HOME_DIR="${DSH_HOME:-$HOME/.dsh}"
 
+if [ -n "$APP" ]; then
+  APP="$(cd "$APP" && pwd)"
+  [ -z "$NODE" ] && NODE="$APP/../runtime/bin/node"
+  [ -z "$DSH_BIN" ] && DSH_BIN="$APP/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js"
+  # runtime/bin/node 是 Electron 的 launcher 包装，需要它指向真正的 desktop 二进制。
+  if [ -z "${DSH_DESKTOP_NODE_EXECUTABLE:-}" ] && [ -x "$APP/../../deepseek-harness" ]; then
+    export DSH_DESKTOP_NODE_EXECUTABLE="$APP/../../deepseek-harness"
+  fi
+else
+  [ -z "$NODE" ] && NODE="$(command -v node || true)"
+fi
+
+if [ -z "$NODE" ]; then
+  echo "找不到 node：用 DSH_TEST_NODE 指定，或 DSH_APP 指向桌面版 resources/app" >&2
+  exit 1
+fi
+if [ -z "$DSH_BIN" ]; then
+  echo "找不到 dsh CLI：用 DSH_TEST_DSH_BIN 指定，或 DSH_APP 指向桌面版 resources/app" >&2
+  exit 1
+fi
 if [ ! -x "$NODE" ]; then
   echo "node 不存在：$NODE（用 DSH_TEST_NODE 指定）" >&2
   exit 1
@@ -73,12 +97,12 @@ cd "$ROOT"
 # 自检用 shim（假 code / xdg-open）：只在显式开启时进 PATH，避免影响日常开发。
 # ui-check 用它验证宿主半是否把 vscode:// 交给 OS，同时不真的弹 VS Code 窗口。
 if [ "${DSH_TEST_SHIMS:-}" = "1" ]; then
-  SHIM_DIR="$ROOT/.workbuddy/shims"
-  mkdir -p "$SHIM_DIR" "$ROOT/.workbuddy/tmp"
+  SHIM_DIR="$OUT_DIR/shims"
+  mkdir -p "$SHIM_DIR"
   printf '#!/bin/sh\nexit 0\n' > "$SHIM_DIR/code"
   cat > "$SHIM_DIR/xdg-open" <<'SH'
 #!/bin/sh
-printf '%s\n' "$1" >> "$(dirname "$0")/../tmp/open-vscode-uri.txt"
+printf '%s\n' "$1" >> "$(dirname "$0")/../open-vscode-uri.txt"
 exit 0
 SH
   chmod +x "$SHIM_DIR/code" "$SHIM_DIR/xdg-open"
