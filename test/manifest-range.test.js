@@ -44,3 +44,7 @@ test('文档引用同一个 dsh 范围', () => {
     assert.ok(text.includes(range), `${file} 没有引用 engines.dsh 的 ${range}`)
   }
 })
+
+test('AGENTS.md 不链接未跟踪的 docs/', () => {
+  assert.doesNotMatch(read('AGENTS.md'), /\]\(docs\//, 'docs/ 是本地的，干净克隆不存在')
+})
