@@ -195,6 +195,39 @@ if need_auth "open-vscode 未知 Host → 404"; then
   [ "$code" = "404" ] && ok "open-vscode 未知 Host → 404" || bad "open-vscode 未知 Host → $code（期望 404）"
 fi
 
+# 设置页「远程主机」在浏览器打开：路由只接收 hostId；安全用例都不应触达浏览器。
+if need_auth "open-web 缺自定义头 → 403"; then
+  code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' "${AC[@]}" \
+    -X POST -H 'content-type: application/json' -d '{}' \
+    "$BASE/dsh-multihost/api/open-web" || true)
+  [ "$code" = "403" ] && ok "open-web 缺自定义头 → 403" || bad "open-web 缺自定义头 → $code（期望 403）"
+fi
+
+code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' "${AC[@]}" \
+  -X POST -H 'Origin: http://evil' -H 'content-type: application/json' \
+  -H 'x-dsh-multihost-action: 1' -d '{}' "$BASE/dsh-multihost/api/open-web" || true)
+expect_rejected "open-web 跨源 Origin" "$code"
+
+if need_auth "open-web 非 JSON → 415"; then
+  code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' "${AC[@]}" \
+    -X POST -H 'content-type: text/plain' -H 'x-dsh-multihost-action: 1' \
+    -d '{}' "$BASE/dsh-multihost/api/open-web" || true)
+  [ "$code" = "415" ] && ok "open-web 非 JSON → 415" || bad "open-web 非 JSON → $code（期望 415）"
+fi
+
+if need_auth "open-web GET → 405"; then
+  code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' "${AC[@]}" \
+    "$BASE/dsh-multihost/api/open-web" || true)
+  [ "$code" = "405" ] && ok "open-web GET → 405" || bad "open-web GET → $code（期望 405）"
+fi
+
+if need_auth "open-web 未知 Host → 404"; then
+  code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' "${AC[@]}" \
+    -X POST -H 'content-type: application/json' -H 'x-dsh-multihost-action: 1' \
+    -d '{"hostId":"h_00000000"}' "$BASE/dsh-multihost/api/open-web" || true)
+  [ "$code" = "404" ] && ok "open-web 未知 Host → 404" || bad "open-web 未知 Host → $code（期望 404）"
+fi
+
 host_id=$(printf '%s' "$state" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{const j=JSON.parse(s);process.stdout.write(j.hosts?.[0]?.hostId??'')}catch{}})" 2>/dev/null || true)
 if need_auth "open-vscode 路径用例"; then
   if [ -n "$host_id" ]; then
