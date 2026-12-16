@@ -3,12 +3,15 @@ import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 
 import {
+  buildWebUrl,
   buildVscodeUri,
   isPathInWorkspaces,
   normalizeRemotePath,
+  openBrowserCommandFor,
   openCommandFor,
   openUri,
   openVscode,
+  openWeb,
   resolveSshTarget,
   scrubOpenEnv,
 } from '../lib/open.js'
@@ -147,6 +150,93 @@ test('openUri: 启动成功、非零退出、找不到打开器', async () => {
       spawnImpl: fakeSpawn([]),
     })
     assert.deepEqual(result, { ok: true })
+  }
+})
+
+test('buildWebUrl: 只接受 origin + 非空 token，令牌按查询参数编码', () => {
+  assert.equal(
+    buildWebUrl({ origin: 'https://192.0.2.50:3080', token: 'a+b/c=' }),
+    'https://192.0.2.50:3080/?token=a%2Bb%2Fc%3D',
+  )
+  assert.equal(buildWebUrl({ origin: 'http://host-a', token: 't' }), 'http://host-a/?token=t')
+  assert.equal(buildWebUrl({ origin: 'https://host-a', token: '' }), null)
+  assert.equal(buildWebUrl({ origin: 'https://host-a' }), null)
+  assert.equal(buildWebUrl({ origin: 'ftp://host-a', token: 't' }), null)
+  assert.equal(buildWebUrl({ origin: 'https://host-a/base', token: 't' }), null)
+  assert.equal(buildWebUrl({ origin: 'https://host-a/?x=1', token: 't' }), null)
+  assert.equal(buildWebUrl({ origin: 'https://user@host-a', token: 't' }), null)
+  assert.equal(buildWebUrl({ origin: 'not a url', token: 't' }), null)
+})
+
+test('openBrowserCommandFor: 三平台打开器，只接受 http/https', () => {
+  assert.deepEqual(openBrowserCommandFor('linux', 'https://host-a:3080/?token=t'), {
+    command: 'xdg-open',
+    args: ['https://host-a:3080/?token=t'],
+  })
+  assert.deepEqual(openBrowserCommandFor('darwin', 'http://host-a'), {
+    command: 'open',
+    args: ['http://host-a'],
+  })
+  assert.deepEqual(openBrowserCommandFor('win32', 'https://host-a'), {
+    command: 'rundll32.exe',
+    args: ['url.dll,FileProtocolHandler', 'https://host-a'],
+  })
+  assert.equal(openBrowserCommandFor('linux', 'file:///srv/workspace'), null)
+  assert.equal(openBrowserCommandFor('linux', 'vscode://x'), null)
+  assert.equal(openBrowserCommandFor('linux', 'not a url'), null)
+  assert.equal(openBrowserCommandFor('freebsd', 'https://host-a'), null)
+})
+
+test('openWeb: 交给浏览器但结果不携带令牌；无令牌/坏地址不启动进程', async () => {
+  {
+    const record = []
+    const result = await openWeb({
+      origin: 'https://host-a:3080',
+      token: 'secret',
+      platform: 'linux',
+      watchMs: 50,
+      spawnImpl: fakeSpawn(record, { exitCode: 0 }),
+    })
+    assert.deepEqual(result, { ok: true })
+    assert.deepEqual(record[0].args, ['https://host-a:3080/?token=secret'])
+    assert.equal(JSON.stringify(result).includes('secret'), false)
+  }
+  {
+    const record = []
+    const result = await openWeb({
+      origin: 'https://host-a:3080',
+      token: '',
+      platform: 'linux',
+      spawnImpl: fakeSpawn(record, { exitCode: 0 }),
+    })
+    assert.equal(result.ok, false)
+    assert.equal(result.code, CODE.AUTH_REQUIRED)
+    assert.equal(record.length, 0)
+  }
+  {
+    const record = []
+    const result = await openWeb({
+      origin: 'https://host-a/base',
+      token: 'secret',
+      platform: 'linux',
+      spawnImpl: fakeSpawn(record, { exitCode: 0 }),
+    })
+    assert.equal(result.ok, false)
+    assert.equal(result.code, CODE.BAD_REQUEST)
+    assert.equal(record.length, 0)
+  }
+  {
+    const record = []
+    const error = Object.assign(new Error('spawn xdg-open ENOENT'), { code: 'ENOENT' })
+    const result = await openWeb({
+      origin: 'https://host-a:3080',
+      token: 'secret',
+      platform: 'linux',
+      watchMs: 50,
+      spawnImpl: fakeSpawn(record, { error }),
+    })
+    assert.equal(result.code, CODE.OPEN_NO_HANDLER)
+    assert.equal(JSON.stringify(result).includes('secret'), false)
   }
 })
 
