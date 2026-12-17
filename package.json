@@ -1,6 +1,6 @@
 {
   "name": "dsh-multihost",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "把本机与多台远端 DeepSeek Harness 的工作区、会话集中到官方侧栏，统一浏览、点开即用。",
   "repository": {
     "type": "git",
