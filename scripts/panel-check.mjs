@@ -1,25 +1,21 @@
 #!/usr/bin/env node
 /**
- * 派生面板自检：远端文档预览 + 定时任务目录。
+ * 派生面板自检：远端文档预览、自动化任务页、会话面板与子代理。
  *
- *   node scripts/panel-check.mjs            # 用 .workbuddy/tmp/pb-web.log 里的实例
+ *   node scripts/panel-check.mjs            # 用 $DSH_TEST_OUT/pb-web.log（默认 .tmp/）里的实例
  *   node scripts/panel-check.mjs --base <url>
  *
- * 与 ui-check 分开：这两项依赖远端数据（有交付物的会话、真实任务），
- * 不是每个环境都齐；缺数据时记为 skipped，不算失败。
+ * 与 ui-check 分开：这几项依赖远端数据（有交付物的会话、真实任务、带子代理的
+ * 会话），不是每个环境都齐；缺数据时记为 skipped，不算失败。
  *
- * 产物：.workbuddy/tmp/panel-check.json、panel-preview.png
+ * 产物：.tmp/panel-check.json、panel-preview.png（DSH_TEST_OUT 可覆盖）
  * 退出码：0 通过（含 skipped）；1 有断言失败或页面报错。
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { createRequire } from 'node:module'
+import { OUT, chromePath, classifyConsoleErrors, loadPuppeteer } from './check-env.mjs'
 
-const require = createRequire('/home/nwj/.workbuddy/binaries/node/workspace/')
-const puppeteer = require('puppeteer-core')
-
-const ROOT = path.resolve(import.meta.dirname, '..')
-const OUT = path.join(ROOT, '.workbuddy/tmp')
+const puppeteer = loadPuppeteer()
 fs.mkdirSync(OUT, { recursive: true })
 
 function readBase() {
@@ -35,7 +31,7 @@ const base = readBase()
 const problems = []
 const result = { preview: null, schedule: null }
 const browser = await puppeteer.launch({
-  executablePath: '/usr/bin/google-chrome-stable',
+  executablePath: chromePath(),
   headless: 'new',
   args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage'],
 })
@@ -44,13 +40,32 @@ try {
   const page = await browser.newPage()
   await page.setViewport({ width: 1440, height: 900 })
   const consoleErrors = []
+  // 与 ui-check 同口径：记录插件路由的失败响应体，供收尾时区分远端业务拒绝与真故障。
+  const apiErrors = []
   page.on('console', (message) => {
     if (message.type() === 'error' && !/Immer|status of 404/.test(message.text())) consoleErrors.push(message.text())
   })
   page.on('pageerror', (error) => consoleErrors.push(String(error)))
+  page.on('response', async (response) => {
+    const url = response.url()
+    if (!url.includes('/dsh-multihost/') || response.status() < 400) return
+    let body = ''
+    try {
+      body = (await response.text()).slice(0, 400)
+    } catch {
+      /* 忽略 */
+    }
+    let endpoint = ''
+    try {
+      endpoint = (response.request().postData() ?? '').match(/"endpoint":"([^"]+)"/)?.[1] ?? ''
+    } catch {
+      /* 忽略 */
+    }
+    apiErrors.push({ status: response.status(), url: url.replace(/^https?:\/\/[^/]+/, ''), endpoint, body })
+  })
 
   await page.goto(base, { waitUntil: 'networkidle2', timeout: 40000 })
-  // 联邦模式下没有影子树（`.dshp-root` 是 v8 的类名），等官方行出现即可
+  // 没有影子树（`.dshp-root` 是旧版影子树的类名），等官方工作区行出现即可
   await page.waitForFunction(() => document.querySelectorAll('[data-row-key^="workspace:"]').length > 0, {
     timeout: 30000,
   })
@@ -138,18 +153,12 @@ try {
       continue
     }
 
-    const consoleBefore = consoleErrors.length
     let readable = null
     for (const file of files) {
       if ((await statFile(entry, file)).ok) {
         readable = file
         break
       }
-    }
-    // stat 失败会在 console 里留下 `status of 502`：那是探针噪声，
-    // 只清掉窗口内新增的资源错误，不动真正的 UI 报错。
-    for (let index = consoleErrors.length - 1; index >= consoleBefore; index -= 1) {
-      if (/status of 502/.test(consoleErrors[index] ?? '')) consoleErrors.splice(index, 1)
     }
     if (!readable) {
       tried.push({ title: entry.title, candidates: files, reason: '引用的文件在远端都读不到' })
@@ -227,8 +236,8 @@ try {
         .find((button) => button.getAttribute('aria-label') === '自动化任务')?.click()
     })
     await new Promise((resolve) => setTimeout(resolve, 2500))
-    // dsh 0.2.2 的「自动化任务」页默认只看「已开启」，夹具里的任务可能早已投递完
-    // （status=inactive），不点「全部」是看不到的——这不是插件的数据问题。
+    // 「自动化任务」页默认只看「已开启」，夹具里的任务可能早已投递完
+    // （status=inactive），不点「全部」是看不到的；这不是插件的数据问题。
     const filter = await page.evaluate(() => {
       const all = [...document.querySelectorAll('button, [role="tab"], [role="radio"]')].find(
         (node) => (node.textContent ?? '').trim() === '全部',
@@ -246,9 +255,8 @@ try {
     if (listed.length === 0) problems.push('「自动化任务」页没有列出本机任务')
   }
 
-  // 会话面板：alpha.3 把子代理/后台任务/共享任务从标题栏迁到了
-  // conversation.session.panel.section；这里按新 DOM 断言环境和子代理分栏，
-  // 子代理行仍然要能点开子会话。
+  // 会话面板：子代理、后台任务、共享任务放在 conversation.session.panel.section
+  // 里；这里按当前 DOM 断言环境和子代理分栏，子代理行仍要能点开子会话。
   const panelFixture = await page.evaluate(async () => {
     const state = await (await fetch('/dsh-multihost/api/state', { credentials: 'same-origin' })).json()
     for (const host of state.hosts ?? []) {
@@ -307,7 +315,7 @@ try {
         problems.push('打开远端会话后找不到会话面板开关')
       } else {
         // 面板停靠/浮层有 160ms 进出动画；等它稳定再读分栏，否则可能读到
-        // 正在退场的旧 DOM，截图后就消失了。
+        // 正在消失的旧 DOM，截图后就对不上了。
         await new Promise((resolve) => setTimeout(resolve, 700))
         const expanded = await page.evaluate(() =>
           document.querySelector('[data-session-panel-toggle]')?.getAttribute('aria-expanded'),
@@ -326,9 +334,9 @@ try {
             const sub = document.querySelector('[data-session-panel-section="subagents"]')
             const rows = sub
               ? [
-                // 0.3.0：子代理列表改走通用「活动」列表，行是 [data-activity-row]
+                // 子代理列表走通用「活动」列表，行是 [data-activity-row]
                 ...sub.querySelectorAll('[data-session-panel-activities="subagents"] [data-activity-row]'),
-                // 0.2.x：tree 结构
+                // 旧版 tree 结构
                 ...sub.querySelectorAll('[data-subagents-section] [role="treeitem"], [data-subagents-section] button'),
               ]
                 .map((node) => (node.innerText ?? node.getAttribute('aria-label') ?? '').replace(/\s+/g, ' ').trim())
@@ -384,7 +392,7 @@ try {
                 title: document.title,
                 header,
                 changed: document.title !== previous,
-                // 0.3.0 子会话在主视图里既改标题也改 conversation.header 面包屑
+                // 子会话在主视图里会同时改标题和 conversation.header 面包屑
                 navigated: document.title !== previous || (header !== '' && header !== previousHeader),
                 breadcrumb,
               }
@@ -407,8 +415,11 @@ try {
     }
   }
 
-  result.consoleErrors = consoleErrors
-  if (consoleErrors.length) problems.push(`页面报错 ${consoleErrors.length} 条`)
+  const { realErrors, knownWarnings } = classifyConsoleErrors(consoleErrors, apiErrors)
+  result.consoleErrors = realErrors
+  result.knownWarnings = knownWarnings
+  result.apiErrors = apiErrors
+  if (realErrors.length) problems.push(`页面报错 ${realErrors.length} 条`)
   result.problems = problems
   fs.writeFileSync(path.join(OUT, 'panel-check.json'), JSON.stringify(result, null, 2))
   console.log(JSON.stringify(result, null, 2))

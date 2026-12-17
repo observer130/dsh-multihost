@@ -1,20 +1,47 @@
 #!/usr/bin/env bash
 # 起一个隔离 profile 的 dsh web 实例，专供 scripts/ui-check.mjs 自检。
 #
-#   scripts/dev-server.sh > .workbuddy/tmp/pb-web.log 2>&1 &
+#   DSH_APP=/path/to/resources/app DSH_HOME="$PWD/.tmp/dsh-home" DSH_TEST_PORT=3103 \
+#     scripts/dev-server.sh
 #
-# 首次会自动把 ~/.dsh/profiles/desktop 复制成 ~/.dsh/profiles/pb-test。
+# 用受控后台 job 运行，不要用 shell 的 `&`。
+# 首次会从 $DSH_HOME/profiles/desktop 复制出 $DSH_HOME/profiles/pb-test
+# （$DSH_HOME 默认 ~/.dsh，DSH_TEST_PROFILE 可改 profile 名）。
 # 端口默认 3100，可用 DSH_TEST_PORT 覆盖。
+# DSH_APP 指向桌面版 resources/app 时自动推导 node 与 dsh CLI；
+# 也可用 DSH_TEST_NODE / DSH_TEST_DSH_BIN 显式覆盖。
 
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-NODE="${DSH_TEST_NODE:-/opt/deepseek-harness-desktop/resources/runtime/primary-runtime/dependencies/node/bin/node}"
-DSH_BIN="${DSH_TEST_DSH_BIN:-/opt/deepseek-harness-desktop/resources/app/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js}"
+OUT_DIR="${DSH_TEST_OUT:-$ROOT/.tmp}"
+APP="${DSH_APP:-}"
+NODE="${DSH_TEST_NODE:-}"
+DSH_BIN="${DSH_TEST_DSH_BIN:-}"
 PROFILE="${DSH_TEST_PROFILE:-pb-test}"
 PORT="${DSH_TEST_PORT:-3100}"
 HOME_DIR="${DSH_HOME:-$HOME/.dsh}"
 
+if [ -n "$APP" ]; then
+  APP="$(cd "$APP" && pwd)"
+  [ -z "$NODE" ] && NODE="$APP/../runtime/bin/node"
+  [ -z "$DSH_BIN" ] && DSH_BIN="$APP/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js"
+  # runtime/bin/node 是 Electron 的 launcher 包装，需要它指向真正的 desktop 二进制。
+  if [ -z "${DSH_DESKTOP_NODE_EXECUTABLE:-}" ] && [ -x "$APP/../../deepseek-harness" ]; then
+    export DSH_DESKTOP_NODE_EXECUTABLE="$APP/../../deepseek-harness"
+  fi
+else
+  [ -z "$NODE" ] && NODE="$(command -v node || true)"
+fi
+
+if [ -z "$NODE" ]; then
+  echo "找不到 node：用 DSH_TEST_NODE 指定，或 DSH_APP 指向桌面版 resources/app" >&2
+  exit 1
+fi
+if [ -z "$DSH_BIN" ]; then
+  echo "找不到 dsh CLI：用 DSH_TEST_DSH_BIN 指定，或 DSH_APP 指向桌面版 resources/app" >&2
+  exit 1
+fi
 if [ ! -x "$NODE" ]; then
   echo "node 不存在：$NODE（用 DSH_TEST_NODE 指定）" >&2
   exit 1
@@ -29,8 +56,8 @@ if [ ! -d "$HOME_DIR/profiles/$PROFILE" ]; then
   cp -r "$HOME_DIR/profiles/desktop" "$HOME_DIR/profiles/$PROFILE"
 fi
 
-# profile 按包名索引插件：旧名要迁到新名，依赖里的 link: 也要钉到当前检出目录，
-# 否则新名字的插件根本不会被加载，自检会变成验一个不存在的插件。
+# profile 按包名索引插件：旧包名 dsh-peerbar 要迁到 dsh-multihost，依赖里的 link:
+# 也要指向当前检出目录，否则新包名的插件不会被加载，自检实际验证的是空壳。
 PROFILE_PKG="$HOME_DIR/profiles/$PROFILE/package.json"
 if [ -f "$PROFILE_PKG" ] && ! grep -qF "\"dsh-multihost\": \"link:$ROOT\"" "$PROFILE_PKG"; then
   echo "把测试 profile 的插件依赖重指到 $ROOT" >&2
@@ -52,9 +79,8 @@ if [ -f "$PROFILE_PKG" ] && ! grep -qF "\"dsh-multihost\": \"link:$ROOT\"" "$PRO
   ' "$PROFILE_PKG" "link:$ROOT"
 fi
 
-# 复制过来的 profile 里，dsh-multihost 是指向别处 checkout 的软链（比如旧检出目录）。
-# 不重指就会「自检绿了但验的不是本次改动」，
-# 所以每次启动都把它钉到当前工作树。
+# 复制过来的 profile 里，dsh-multihost 可能仍指向别处的检出目录。
+# 不重指的话，即使自检通过，验证的也不是本次改动，所以每次启动都钉到当前工作树。
 LINK="$HOME_DIR/profiles/$PROFILE/node_modules/dsh-multihost"
 OLD_LINK="$HOME_DIR/profiles/$PROFILE/node_modules/dsh-peerbar"
 [ -L "$OLD_LINK" ] && rm -f "$OLD_LINK"
@@ -73,12 +99,12 @@ cd "$ROOT"
 # 自检用 shim（假 code / xdg-open）：只在显式开启时进 PATH，避免影响日常开发。
 # ui-check 用它验证宿主半是否把 vscode:// 交给 OS，同时不真的弹 VS Code 窗口。
 if [ "${DSH_TEST_SHIMS:-}" = "1" ]; then
-  SHIM_DIR="$ROOT/.workbuddy/shims"
-  mkdir -p "$SHIM_DIR" "$ROOT/.workbuddy/tmp"
+  SHIM_DIR="$OUT_DIR/shims"
+  mkdir -p "$SHIM_DIR"
   printf '#!/bin/sh\nexit 0\n' > "$SHIM_DIR/code"
   cat > "$SHIM_DIR/xdg-open" <<'SH'
 #!/bin/sh
-printf '%s\n' "$1" >> "$(dirname "$0")/../tmp/open-vscode-uri.txt"
+printf '%s\n' "$1" >> "$(dirname "$0")/../open-vscode-uri.txt"
 exit 0
 SH
   chmod +x "$SHIM_DIR/code" "$SHIM_DIR/xdg-open"

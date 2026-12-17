@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# dsh-multihost 安全验收（P0-5 / T1-4）
+# dsh-multihost 安全验收
 #
 # 只做负向断言，不写任何数据。用法：
 #   scripts/security-check.sh                        # 自动找本机端口（仅匿名断言）
@@ -67,8 +67,8 @@ case "$health" in
   *) bad "health 异常：${health:0:120}" ;;
 esac
 
-# 判定宿主的认证面：0.2.3+ 的 required 会先回 401/503；OPEN 分支只保留给
-# 强制加载/诊断场景（engines.dsh 已排除 ≤0.2.2）。
+# 判定宿主的认证面：默认 required 会先回 401/503；OPEN 分支只用于开发诊断
+# （engines.dsh 已排除 ≤0.2.2）。
 OPEN=0
 AUTHED=0
 state_code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$BASE/dsh-multihost/api/state" || true)
@@ -193,6 +193,39 @@ if need_auth "open-vscode 未知 Host → 404"; then
     -X POST -H 'content-type: application/json' -H 'x-dsh-multihost-action: 1' \
     -d '{"hostId":"h_00000000","path":"/tmp"}' "$BASE/dsh-multihost/api/open-vscode" || true)
   [ "$code" = "404" ] && ok "open-vscode 未知 Host → 404" || bad "open-vscode 未知 Host → $code（期望 404）"
+fi
+
+# 设置页「远程主机」在浏览器打开：路由只接收 hostId；安全用例都不应触达浏览器。
+if need_auth "open-web 缺自定义头 → 403"; then
+  code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' "${AC[@]}" \
+    -X POST -H 'content-type: application/json' -d '{}' \
+    "$BASE/dsh-multihost/api/open-web" || true)
+  [ "$code" = "403" ] && ok "open-web 缺自定义头 → 403" || bad "open-web 缺自定义头 → $code（期望 403）"
+fi
+
+code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' "${AC[@]}" \
+  -X POST -H 'Origin: http://evil' -H 'content-type: application/json' \
+  -H 'x-dsh-multihost-action: 1' -d '{}' "$BASE/dsh-multihost/api/open-web" || true)
+expect_rejected "open-web 跨源 Origin" "$code"
+
+if need_auth "open-web 非 JSON → 415"; then
+  code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' "${AC[@]}" \
+    -X POST -H 'content-type: text/plain' -H 'x-dsh-multihost-action: 1' \
+    -d '{}' "$BASE/dsh-multihost/api/open-web" || true)
+  [ "$code" = "415" ] && ok "open-web 非 JSON → 415" || bad "open-web 非 JSON → $code（期望 415）"
+fi
+
+if need_auth "open-web GET → 405"; then
+  code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' "${AC[@]}" \
+    "$BASE/dsh-multihost/api/open-web" || true)
+  [ "$code" = "405" ] && ok "open-web GET → 405" || bad "open-web GET → $code（期望 405）"
+fi
+
+if need_auth "open-web 未知 Host → 404"; then
+  code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' "${AC[@]}" \
+    -X POST -H 'content-type: application/json' -H 'x-dsh-multihost-action: 1' \
+    -d '{"hostId":"h_00000000"}' "$BASE/dsh-multihost/api/open-web" || true)
+  [ "$code" = "404" ] && ok "open-web 未知 Host → 404" || bad "open-web 未知 Host → $code（期望 404）"
 fi
 
 host_id=$(printf '%s' "$state" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{const j=JSON.parse(s);process.stdout.write(j.hosts?.[0]?.hostId??'')}catch{}})" 2>/dev/null || true)

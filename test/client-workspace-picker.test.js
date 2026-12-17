@@ -17,14 +17,14 @@ const localRoot = {
 }
 const localWorkspace = { workspaceId: 'local-ws', title: '本地项目' }
 const remoteWorkspace = {
-  workspaceId: 'multihost:nv50:ws:/data2/nwj/meeting_eval',
-  title: 'meeting_eval',
-  __multihostHostId: 'nv50',
+  workspaceId: 'multihost:host-a:ws:/srv/workspace',
+  title: 'workspace',
+  __multihostHostId: 'host-a',
 }
 const remoteRoot = {
-  workspaceId: 'multihost:nv50:hostroot',
-  title: 'nv50',
-  __multihostHostId: 'nv50',
+  workspaceId: 'multihost:host-a:hostroot',
+  title: 'host-a',
+  __multihostHostId: 'host-a',
   __multihostHostRoot: true,
 }
 
@@ -36,12 +36,12 @@ test('主机根不进入可选行，工作区按主机归组且标题在前', as
     groups.map((group) => ({ hostId: group.hostId, title: group.title })),
     [
       { hostId: 'local', title: '本机' },
-      { hostId: 'nv50', title: 'nv50' },
+      { hostId: 'host-a', title: 'host-a' },
     ],
   )
   assert.deepEqual(groups[0].rows.map((row) => row.workspaceId), ['local-ws'])
   assert.deepEqual(groups[1].rows.map((row) => row.workspaceId), [
-    'multihost:nv50:ws:/data2/nwj/meeting_eval',
+    'multihost:host-a:ws:/srv/workspace',
   ])
   const all = groups.flatMap((group) => group.rows)
   assert.ok(all.every((row) => !row.__multihostHostRoot && !row.__multihostLocalRoot))
@@ -54,7 +54,7 @@ test('没有 hostroot 时仍按 hostId 分组，不会把主机行混进工作�
     groups.map((group) => [group.title, group.rows.map((row) => row.workspaceId)]),
     [
       ['本机', ['local-ws']],
-      ['nv50', ['multihost:nv50:ws:/data2/nwj/meeting_eval']],
+      ['host-a', ['multihost:host-a:ws:/srv/workspace']],
     ],
   )
 })
@@ -66,7 +66,7 @@ test('平铺模式退回单组，且依然剔除 hostroot', async () => {
   assert.equal(groups[0].title, '')
   assert.deepEqual(groups[0].rows.map((row) => row.workspaceId), [
     'local-ws',
-    'multihost:nv50:ws:/data2/nwj/meeting_eval',
+    'multihost:host-a:ws:/srv/workspace',
   ])
 })
 

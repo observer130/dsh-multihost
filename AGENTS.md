@@ -1,20 +1,18 @@
 # AGENTS.md
 
-给 coding agent 的工作说明。人类向的项目介绍在 [README.md](README.md)（中文版 [README.zh.md](README.zh.md)）；dsh 插件 API 的事实基线在 [docs/插件开发规范.md](docs/插件开发规范.md)。
-
 ## 项目速览
 
-- **是什么**：一个 DeepSeek Harness（dsh）插件，**聚合多个 dsh 前端**：在官方侧栏那一列里列出本机 + 多台远端（nv50 / m50）的工作区与会话，点远端会话由官方中栏渲染、执行留在远端。需求以 `docs/意图.md` 为准（冻结），实现见 `docs/架构.md`。
+- **是什么**：一个 DeepSeek Harness（dsh）插件，**把多台主机的 dsh 聚合进本机前端**：在官方侧栏里列出本机与多台远端主机的工作区、会话，点开远端会话仍由官方中栏渲染，执行留在远端。公开说明以 README 为准；开发文档见 `docs/`（需求基线、架构、插件规范、发布流程、远端终端）。
 - **技术栈**：纯 JavaScript ESM，**无构建步骤**，目标零第三方依赖。宿主半跑在 Node，客户端半是浏览器 `__ModuleLoader__` bundle。
 - **两半结构**：`lib/index.js` 宿主半（注册路由、探活、拉取远端快照、缓存）；`lib/client.js` 客户端半（投影进官方 store、合成 SessionBinding、`settings.section`）。两半之间只通过同源 HTTP/WS 通信。
 
 ## 架构不变量
 
-这几条是设计前提，不是可调偏好：
+设计前提：
 
 - **UI 全是官方的**：不注册 `sidebar.workspaces`、不自绘树、不重写中栏。远端数据投影进官方 store（`workspaces.list` / `sessions.list`），官方组件自己渲染。
 - **本机数据不另拉一份**：本机行来自官方 store 本身，远端行只在读路径合并，避免同一会话两行。
-- **浏览器不直连远端**。所有跨机请求由宿主半发起（远端 cookie 是 host-only + `SameSite=Strict`，浏览器跨 origin 拿不到）。
+- **浏览器不直连远端**。跨机数据请求都由宿主半发起（远端 cookie 是 host-only + `SameSite=Strict`，浏览器跨 origin 拿不到）；唯一例外是「在浏览器中打开」：宿主半拼好带令牌的远端 URL 交给本机浏览器，令牌不出现在 API 响应里。
 - **远端只提供数据，不提供 UI**。不加载远端插件 bundle，不把远端 slot 接进来。
 - **虚拟 ID 才是主键**：`multihost:<hostId>:<kind>:<rawId>`。裸 `workspaceId`/`sessionId` 在不同 Host 间会撞。
 - **各 Host 独立并发与退避**。单台失败不得让 `/state` 整体失败，也不得影响其他 Host。
@@ -23,15 +21,13 @@
 
 | 项 | 值 |
 | --- | --- |
-| 宿主 | DSH Desktop。实际版本用下文的 runtime `bin.js --version` 现查；兼容范围只在 `package.json` 的 `engines.dsh`（`>=0.3.0-0 <0.4.0-0`）声明。 |
-| 自带运行时 | `/opt/deepseek-harness-desktop/resources/runtime` — Node 24.22.3 / pnpm 11.28.5 |
+| 宿主 | DSH Desktop（插件也支持 `dsh web`）。实际版本用下文的 runtime `bin.js --version` 现查；兼容范围只在 `package.json` 的 `engines.dsh`（`>=0.3.0-0 <0.4.0-0`）声明。 |
+| 自带运行时 | `$DSH_APP/../runtime`（Node 与 pnpm 随桌面版提供，具体版本现查；`DSH_APP` 指向 DSH Desktop 的 `resources/app`） |
 | profile | `~/.dsh/profiles/desktop`，**由 Electron 独占**，CLI 无法管理 |
-| 限制 | agent shell 有 `ulimit -v 4GB`，不要从里面直接起 dsh 进程 |
+| 限制 | 不要从 agent shell 直接起 dsh 进程；部分环境会限制内存，自检用隔离实例的受控后台 job |
 
 兼容性只有 `engines.dsh` 一处声明：文档不记宿主的具体版本号，常规升级（含 `-rc`）不产生文档改动，
-宿主版本现查即可。只有出现不兼容时才动这个范围，并同步引用它的那几处（README、本文件、插件规范文首）。
-
-装插件**只能走桌面版 UI**：侧栏「插件」→ 标题旁箭头 → 安装第三方插件 → 填 `/home/nwj/Projects/dsh-multihost`。任何 `dsh plugin --profile desktop ...` 都会报 `profile "desktop" is managed exclusively by the Electron application`。
+宿主版本现查即可。只有出现不兼容时才调整这个范围，并同步更新 README 与本文件的引用。
 
 ## 命令
 
@@ -42,45 +38,48 @@ for f in lib/*.js; do node --check "$f" || break; done
 # 客户端代码变化后重载窗口；宿主代码变化后重启 DSH Desktop
 
 # 只读查看组合层（只能碰非 desktop profile）
-RT=/opt/deepseek-harness-desktop/resources/runtime
-export DSH_DESKTOP_NODE_EXECUTABLE=/opt/deepseek-harness-desktop/deepseek-harness
+# DSH_APP 指向 DSH Desktop 的 resources/app；下面的路径都由它推导，换机器只需改这一处。
+DSH_APP="${DSH_APP:?先设置 DSH_APP 指向 resources/app}"
+RT="$DSH_APP/../runtime"
+export DSH_DESKTOP_NODE_EXECUTABLE="$DSH_APP/../../deepseek-harness"
 
 # 宿主实际版本（兼容范围见 package.json 的 engines.dsh，文档不记死版本号）
-$RT/bin/node /opt/deepseek-harness-desktop/resources/app/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js --version
+$RT/bin/node "$DSH_APP/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js" --version
 
-$RT/bin/node /opt/deepseek-harness-desktop/resources/app/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js \
+$RT/bin/node "$DSH_APP/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js" \
   --profile web --dump-config | grep -A4 'dsh-multihost'
 
 # 打自己的路由（端口随机：ss -ltnp | grep deepseek-harness，或页面 console 里读 location.origin）
 curl -i "http://127.0.0.1:<port>/dsh-multihost/api/state"
 curl -i -X POST -H 'Origin: http://evil' "http://127.0.0.1:<port>/dsh-multihost/api/hosts"   # 期望 403
 
-# 单测（纯函数：守卫 / 身份 / 信封 / 退避，不起 dsh）
+# 单测（node:test；不起真实 dsh，含模块导入冒烟、守卫、客户端与路由）
 node --test test/*.test.js
 
 # 安全验收（打真实实例；不传参数会自动找端口）。
-# 0.2.3 宿主默认要求登录，带启动 token 才能跑完整认证用例；不带 token 只跑匿名断言。
 scripts/security-check.sh 'http://127.0.0.1:<port>/?token=<token>'
 
-# 打包（本机无 pnpm）
+# 打包
 npm pack
 ```
 
-`npm pack` 出的 tgz 可直接在桌面版插件页安装。
+`npm pack` 生成的 tgz 可直接在 DSH Desktop 插件页安装。
 
 ## 目录
 
 ```
 lib/index.js     宿主半入口：config 校验、路由装配、生命周期
 lib/config.js    注册表与缓存读写（0600、原子替换）
-lib/guard.js     回环 + 同源栅栏（P0-5 的地基）
+lib/guard.js     回环 + 同源栅栏（回环地址、Host、Origin、Sec-Fetch-Site、自定义头）
 lib/identity.js  origin 归一化、hostId、虚拟 ID、远端 id 清洗、cwd → 工作区
 lib/assets.js    远端会话级路由白名单（交付物卡片的 changes.summary / changes.diff / changes.open）
 lib/events.js    $events 转发桥（审批/提问的 waterfall；emit 帧不转发）
-lib/open.js      远端 cwd → VS Code Remote-SSH URI 的打开器（路径白名单）
+lib/open.js      本机打开器：远端 cwd → VS Code Remote-SSH URI（路径白名单）、远端 Web 地址 → 系统浏览器
+lib/catalog.js   远端模型目录读取与缓存（models/catalog，旧端点回退）
 lib/reading.js   远端 reading records：从 session/page 的 turn/end 推导已读/未读
 lib/remote.js    令牌换 cookie、RPC 信封、session/list、分页、错误分类
 lib/rpc.js       远端 RPC 白名单（/hosts/<id>/rpc 只放行这张表）
+lib/timeline.js  时间线写通道转发（/hosts/<id>/timeline → 远端 /timeline/edit|locale）
 lib/stream.js    Remote 流通道：workspace/follow 归档集、workspaceFiles/changes（SSE）、
                  双工 terminal/attach（send/close）、session/control 控制流、session/follow 历史流
 lib/bridge.js    只读 WS 桥公共实现：握手/guard/帧上限/ping-pong/关闭收尾
@@ -95,35 +94,49 @@ lib/peers.js     每 Host 的快照编排、调度与缓存
 lib/codes.js     错误码，前后端共用
 lib/client.js    客户端半：官方 store 投影 + 联邦写操作代理 + 远端会话 binding + settings.section
 test/            node:test 单测
-docs/            意图.md / 架构.md / 插件开发规范.md / 远端终端.md / 发布流程.md（现行）；
-                 README.md 是文档索引；archive/ 只放历史，不作为依据
+docs/            开发文档（需求基线、架构、插件规范、发布流程、远端终端），随仓库跟踪
 ```
 
 新增文件前先想归属；`lib/index.js` 只做装配，不堆业务。
 
 ## dsh 插件契约
 
-完整清单见 `docs/插件开发规范.md`，这里只放会直接导致返工的部分：
+以下是会直接导致返工的部分（完整契约以本机安装的 `@deepseek-ai/*` 包为准）：
 
-1. `sidebar.workspaces` 是 **single** slot 且被官方独占，**不能往里追加行**。v8 及以前用
-   `priority: -1` 影子替换、自绘整棵树；v9 起改成**不注册该座位**，把远端数据投影进官方 store
-   （`workspaces.list.buildSnapshot` 追加组、`sessions.list.getSnapshot` 合并行），官方 UI 原样渲染。
-   ⚠️ 不要退回影子替换：自绘树会丢官方菜单/拖拽/未读/派生面板，且每次宿主升级都要返工。
-   影子替换下的一堆历史坑（子座位接不回来、`renderSlot` 注入失败）只留在 `docs/archive/`。
-2. **0.2.3 起宿主给路由兜了第一层鉴权**：`ctx.webServer.register` / `registerUpgrade`
+1. `sidebar.workspaces` 是 **single** slot 且被官方独占，**不能往里追加行**。本项目不注册该座位，
+   把远端数据投影进官方 store（`workspaces.list.buildSnapshot` 追加组、
+   `sessions.list.getSnapshot` 合并行），官方 UI 原样渲染。
+   ⚠️ 不要退回自绘树：会丢官方菜单/拖拽/未读/派生面板，且每次宿主升级都要返工。
+2. **宿主给路由兜了第一层鉴权**：`ctx.webServer.register` / `registerUpgrade`
    默认 `auth:'required'`（Host/Origin 栅栏 403 + 浏览器 cookie 401/503），匿名路由须显式
    `auth:'anonymous'`（本项目只有 `/api/health`）。`engines.dsh` 已限定 0.3.0+，本项目所有
    数据路由/升级都显式写 `auth:'required'`；同源/回环 guard 仍然自己写，作为第二层防御。
 3. `/api` 不是 REST：`POST /api/<namespace>/<method>` + `{ args }`，流式走 WS `/api/remote.mux`。
-   插件自己的双工通道用 `ctx.webServer.registerUpgrade`（已核实，证据版本见插件规范 §12）；
+   插件自己的双工通道用 `ctx.webServer.registerUpgrade`（已核实，证据见本机 `@deepseek-ai/dsh` 包的 `lib/*.js`）；
    反向方向本插件是 WS 服务端，服务端帧**不得加掩码**。
-4. 客户端半必须是 `window.__ModuleLoader__.load({ id, factory(require) })`，**不能出现 `import`/`export`**；`react`、`react-dom`、`@deepseek-ai/dsh-client-ui-primitives` 是 baseline external，禁止打包进自己的 bundle。
+4. 客户端半必须是 `window.__ModuleLoader__.load({ id, factory(require) })`，**不能出现 `import`/`export`**；
+   `react`、`react-dom`、`@deepseek-ai/dsh-client-ui-primitives` 是 baseline external，禁止打包进自己的 bundle。
 5. 宿主半依赖用静态 `export const inject = [...]`，不要手动等 service。
-6. 客户端半 patch `sessions.retain` / `retainScope` 前先看
-   `docs/插件开发规范.md` §13.19：0.2.3 起 `retainScope` 是
+6. 客户端半 patch `sessions.retain` / `retainScope` 前先核实本机
+   `@deepseek-ai/*` 客户端包里的实现：`retainScope` 是
    `(id, source, facets, connected)` 四参，合成 `retention.info` 必须带
    `retainedFacets` / `connectionCount`，且只有 `source === 'mainView'` 才能抢主视图
    （右栏 `sidebarView` 的 retain 也会进 patch，抢主视图会引发引用风暴）。
+7. 会话作用域 slot（`scope: 'session'` / `'session-maybe'`）的条目本身不带会话筛选：
+   `conversation.view` 的页签是全局 `conversationViews` 快照，只随 `slots.subscribe('conversation.view')`
+   重算。因此第三方插件注册的会话页签会出现在远端会话里。dsh-multihost 在客户端读路径上
+   临时过滤：`slots._core.entries/entriesOfSlot` 对远端主视图只保留 `@deepseek-ai/*` 与
+   `dsh-multihost` 条目，并在 `uiSession.current` 切换远端态时对 session 作用域 slot
+   `markDirty` + 同步 `flush()`，让官方派生缓存跟着重算。这是对官方内部形状（`_core.records`、
+   `spec().scope`、`markDirty/flush`）的过渡依赖；形状变化时守卫降级，只影响远端会话的
+   第三方 UI 隔离，不能阻断基础功能。上游若提供会话级可见性 API，改用它。
+8. 0.3.0 的实验性「时间线」插件（`@deepseek-ai/dsh-timeline`）读路径走 `session/control`
+   投影（key `timeline`）与 `session/page`，无需插件适配；写路径走 **Connection 命名通道**
+   `/timeline/<method>`（`connection.rpc.call('/timeline', 'edit'|'locale', payload, signal)`，
+   信封 `{type:'client-request', rpcId, method, payload}`，**payload 直接放、不是 payload.args**），
+   只挂在远端 Host 自己：不拦截时远端会话的编辑会打到本机 Host 并报 `session "…" not found`。
+   插件在客户端拦截 `edit`/`locale` 经 `/hosts/<id>/timeline` 转发（`lib/timeline.js`），
+   只放行这两个方法且 `edit` 必须带本机快照里的 `sessionId`（见插件规范 §13.27）。
 
 写任何 dsh API 之前，先在本机 `@deepseek-ai/*` 包的 `README.zh.md` 或 `lib/*.js` 里核实，别凭记忆。
 
@@ -155,32 +168,37 @@ export function apply(ctx) {
 
 - 主题一行：`type(scope): 一句话说清改了什么`，不超过 50 字，写结果，不写现象和排查过程。
 - 正文只在「为什么」不明显时写，最多 3 行。
-- **不写**：绝对路径（`/home/...`）、主机名、令牌、会话 id；测试命令与通过条数；文件清单；复现步骤。
+- **不写**：绝对路径、主机名、令牌、会话 id；测试命令与通过条数；文件清单；复现步骤。
 - 示例：`fix(picker): 按输入框路径登记工作区`、`feat(federation): 子代理目录接入原生面板`。
 
 ## 发布
 
-流程与 Release Notes 规范见 `docs/发布流程.md`，硬规则：
+发布与 Release Notes 硬规则：
 
 - `master` 只接受 `dev` 的 `--no-ff` 合并，不直接提交；发布走 `release/v<version>` 短分支。
 - 版本号在同一个提交里同步 `package.json` 与 `package-lock.json`。
-- tag、Release 标题、`dist/RELEASE_NOTES-v<version>.md` 三处版本号一致；正文不加 H1。
+- tag、Release 标题、本地生成的 `dist/RELEASE_NOTES-v<version>.md` 三处版本号一致；正文不加 H1。
 
 ## 自检闭环
 
 ```sh
 # 1) 用可写的隔离 DSH_HOME 启动 web 实例；不要写 ~/.dsh（当前 sandbox 会 EROFS）。
 #    用受控后台 job 运行，不要用 shell `&`（命令结束会被回收）。
-#    首次：mkdir -p "$DSH_HOME/profiles" && cp -r ~/.dsh/profiles/desktop "$DSH_HOME/profiles/pb-test"
-DSH_HOME="$PWD/.workbuddy/dsh-home" DSH_TEST_PORT=3103 scripts/dev-server.sh
+#    DSH_APP 指向 DSH Desktop 的 resources/app；脚本会自动推导 node 与 dsh CLI。
+#    首次会自动从 $DSH_HOME/profiles/desktop 复制出 pb-test（DSH_TEST_PROFILE 可改 profile 名）。
+DSH_APP="${DSH_APP:?先设置 DSH_APP 指向 resources/app}" \
+  DSH_HOME="$PWD/.tmp/dsh-home" DSH_TEST_PORT=3103 scripts/dev-server.sh
 
 # 2) 自动验收：登录 → 截图侧栏 → 展开远端组 → 点开会话 → 再截图 → 断言
 node scripts/ui-check.mjs --quick   # 日常：不建会话、不发消息、不调真模型（约 40s）
-node scripts/ui-check.mjs           # 发布前全量：远端新建会话 + 真模型回复 + 计划预览（≤180s）
+node scripts/ui-check.mjs           # 发布前全量：远端新建会话 + 真模型回复 + 终端/工作区/计划预览等（≤180s）
 node scripts/panel-check.mjs        # 派生面板：远端文档预览 + 自动化任务页 + 官方会话面板分栏
                                     # + 子代理目录（标题/用量/耗时、点开子会话）
 ```
 
+- `ui-check` / `panel-check` 需要 `puppeteer-core`：装到本地 `node_modules`，或用
+  `DSH_TEST_PUPPETEER` 指向已安装的包目录；浏览器从 PATH 找，或用 `DSH_TEST_CHROME` 指定。
+  远端登记目录默认 `/tmp`，可用 `DSH_TEST_REMOTE_CWD` 指定一个已存在的目录。
 - 验证「官方 VS Code 项」时，dev-server 与 ui-check 都带 `DSH_TEST_SHIMS=1`：
   dev-server 会生成假 `code` / `xdg-open`，ui-check 断言 `xdg-open` 收到
   `vscode://vscode-remote/ssh-remote+<主机名>/<cwd>`；不带该变量时这一节跳过，
@@ -192,39 +210,38 @@ node scripts/panel-check.mjs        # 派生面板：远端文档预览 + 自动
 - 测试 profile 若与本机运行中的 GUI 争端口，移除会抢端口的 bundle（例如 `billion-context`），
   不要停用户正在用的实例。
 
-- 产物在 `.workbuddy/tmp/`：`ui-1-sidebar.png`、`ui-2-remote-expanded.png`、
-  `ui-3-remote-session.png`、`ui-check.json`。
+- 产物默认在 `.tmp/`（`DSH_TEST_OUT` 可覆盖）：`ui-*.png`、`ui-check.json`；`panel-check` 另出
+  `panel-check.json`、`panel-preview.png`。
 - 断言包含：工作区行 / 会话行数量、会话行缩进、远端标签、正文消息数、console error 必须为 0。
+  远端业务拒绝（`remoteCode` 非 `gateway/*`）被 `/hosts/<id>/rpc` 映射成 502 时，自检按
+  `apiErrors` 响应体认领并记入 `knownWarnings`，不算页面报错；其余 502 仍失败。
 - **改完必须自己看图**（Read 图片），确认视觉与原生一致，再决定下一步。
 - 宿主半改动要重启 `dev-server.sh`；客户端改动刷新页面即可（脚本每次新开页面）。
 - `dev-server.sh` 每次启动会把测试 profile 的 `node_modules/dsh-multihost` 软链重指到**当前工作树**；
-  没有这一步，复制来的 profile 会去加载 `/home/nwj/Projects/dsh-multihost`，自检绿了也没验证本次改动。
+  没有这一步，复制来的 profile 会去加载主检出，自检绿了也没验证本次改动。
 
 ## 边界
 
 **总是**
 
-- 改完先跑自检闭环（见上）：`node --check`、`node --test`、`node scripts/ui-check.mjs`，并**亲眼看截图**；
-  自检不过不向用户汇报「做完了」。
+- 改完先跑自检闭环（见上）：`node --check`、`node --test`、`node scripts/ui-check.mjs`。
 - 用户装的那份 DSH Desktop 只在**功能整体验证通过后**才让他重启；在此之前用 `dev-server.sh` 的隔离实例自测。
-- 新核实的 dsh 契约补进 `docs/插件开发规范.md`，标【已核实】并给出证据位置（文件:行号）。
+- 新核实的 dsh 契约补进本文件「dsh 插件契约」一节。
 
 **先问**
 
 - 新增 slot、遮蔽或替换官方 UI（尤其 `sidebar.workspaces`）。
 - 引入第三方依赖。
-- 改 `docs/意图.md`（冻结的需求基线）的验收项、非目标、里程碑。
-- 任何写入 `~/.dsh/` 之外、或改动 dsh 安装目录的操作。
 
 **绝不**
 
-- 提交令牌、cookie、证书私钥（`.gitignore` 已挡住 `dsh-multihost.json`、`*-cache.json`、`*.pem`、`*.key`，别用 `-f` 绕过）。
+- 提交令牌、cookie、证书私钥。
 - 把令牌写进日志、错误 message 或任何响应体。
 - 做白名单外的转发、任意 WS 帧转发。
 - 任何跨机写操作——**只有用户显式触发时例外**：
   - 终端：亲手打开右侧栏终端标签，经 `lib/terminal.js` 代理 `terminal/attach|retain`。
-  没有后台写入、没有自动执行，端点白名单之外一律拒绝。
+    没有后台写入、没有自动执行，端点白名单之外一律拒绝。
   - 后台任务终止：用户在任务列表里亲手点「终止」，经 `/hosts/<id>/rpc` 的 `job/kill` 放行；
     名册与输出（`job/list` / `job/follow`）是只读流，走 `lib/jobs.js`。
-- 代理 `schedule/*`：定时任务面板只显示本机任务（与「插件」页只列本机插件同理），
-  远端任务不进场，也就没有跨机改期/删除这回事。
+  - 时间线编辑：用户在时间线面板亲手操作（任务勾选/暂停继续/标注/导入导出/删除/优先级），
+    经 `/hosts/<id>/timeline` 转发远端 `/timeline/edit`；`locale` 只同步浏览器语言。

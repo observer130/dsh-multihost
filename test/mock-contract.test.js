@@ -3,11 +3,12 @@
  * 「换 cookie → 信封 → 分页 → baseline → 兼容探测」整条链路跑起来。
  *
  * 这些用例不起 dsh、不碰网络、不需要真实模型和 Chrome：
- * 目的就是替掉 ui-check 里那 3 分钟长链路，让升级 dsh 后的契约漂移先在这里红。
+ * 目的就是替代 ui-check 里那条 3 分钟长链路，让升级 dsh 后的契约漂移先在这里暴露。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
+import { CODE } from '../lib/codes.js'
 import { groupSessions } from '../lib/identity.js'
 import { callRemote, probePage, readRawPage, readRemoteRoute } from '../lib/remote.js'
 import { openRemoteStream } from '../lib/stream.js'
@@ -226,7 +227,7 @@ test('会话级普通路由：GET/POST 都带 cookie 转发，远端状态原样
       if (url.pathname !== '/api/changes.summary' && url.pathname !== '/api/changes.open') return false
       seen.push({ method: req.method, path: `${url.pathname}${url.search}`, cookie: String(req.headers.cookie ?? '') })
       if (req.method === 'POST') {
-        // 0.3.0 changes.open 成功时是 204，没有正文。
+        // changes.open 成功时是 204，没有正文。
         res.writeHead(204, { 'x-dsh-open': 'unavailable' })
         res.end()
         return true
@@ -261,4 +262,38 @@ test('会话级普通路由：GET/POST 都带 cookie 转发，远端状态原样
   // 没有 cookie 时不发请求，直接落到 auth-required（宿主半据此触发换 cookie 重试）。
   const anonymous = await readRemoteRoute(mock.host(), '/api/changes.summary?sessionId=s1', { timeoutMs: 3000 })
   assert.deepEqual([anonymous.ok, anonymous.code], [false, 'auth-required'])
+})
+
+test('批量归档契约：成功回传两组 id，业务拒绝透传 remoteCode 与 details', async (t) => {
+  const okMock = await createMockHost({
+    items: [sessionItem({ id: 's1' }), sessionItem({ id: 's2' })],
+    workspaces: [{ workspaceId: 'ws-a', path: '/work/a', title: 'a', sessionIds: ['s1', 's2'] }],
+    archivedSessionIds: ['s0'],
+    newlyArchivedSessionIds: ['s1', 's2'],
+  })
+  t.after(() => okMock.close())
+  const host = await onlineHost(okMock)
+
+  const value = await callRemote(host, 'workspace/archiveAllSessions', { request: { workspaceId: 'ws-a' } })
+  assert.equal(value.ok, true, value.message)
+  assert.deepEqual(value.value, { archivedSessionIds: ['s0'], newlyArchivedSessionIds: ['s1', 's2'] })
+  const sent = okMock.calls.api.at(-1)
+  assert.equal(sent.endpoint, 'workspace/archiveAllSessions')
+  assert.deepEqual(sent.args, { request: { workspaceId: 'ws-a' } })
+  assert.equal(sent.badEnvelope, false)
+
+  const busyError = {
+    code: 'workspace/sessions-active',
+    message: '2 sessions are still running',
+    details: { workspaceId: 'ws-a', sessions: ['s1', 's2'] },
+  }
+  const busyMock = await createMockHost({ archiveAllError: busyError })
+  t.after(() => busyMock.close())
+  const busyHost = await onlineHost(busyMock)
+  const refused = await callRemote(busyHost, 'workspace/archiveAllSessions', { request: { workspaceId: 'ws-a' } })
+  assert.equal(refused.ok, false)
+  assert.equal(refused.code, CODE.REMOTE_ERROR, '业务拒绝不冒充版本不兼容')
+  assert.equal(refused.remoteCode, 'workspace/sessions-active')
+  assert.equal(refused.message, busyError.message)
+  assert.deepEqual(refused.details, busyError.details)
 })

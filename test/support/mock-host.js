@@ -5,10 +5,12 @@
  *   GET  /                     → 带 dsh 标记的页面（probePage）
  *   GET  /connect?token=       → 303 + Set-Cookie（exchangeCookie）
  *   POST /api/<endpoint>       → 网关信封 `{ result: { ok, value } }`
+ *   POST /timeline/<method>    → Connection 命名通道信封 `{ type, rpcId, method, payload }`
+ *                                 → `{ type: 'server-response', rpcId, result }`
  *   GET  /api/remote.mux       → WebSocket 升级 + 第一帧 baseline（readWorkspaceBaseline）
  *
- * 目的不是复刻 dsh，而是把「信封 / cookie / 分页 / baseline」这几条**跨机契约**钉死：
- * 远端升级后字段一变，这里会先红，而不是等真机 ui-check 偶发失败。
+ * 目的不是复刻 dsh，而是锁住「信封 / cookie / 分页 / baseline」这几条**跨机契约**：
+ * 远端升级后字段一变，这里会先失败，而不是等真机 ui-check 偶发失败才发现。
  *
  * 零依赖：只 import `node:*` 与 `lib/stream.js` 的帧解码。
  */
@@ -20,7 +22,7 @@ import { decodeFrames } from '../../lib/stream.js'
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 const MAX_BODY_BYTES = 1024 * 1024
 
-/** 拼一帧服务端帧（不加掩码）。 */
+/** 构造一条服务端帧（不加掩码）。 */
 function serverFrame(opcode, payload, { fin = true } = {}) {
   const body = Buffer.isBuffer(payload) ? payload : Buffer.from(String(payload), 'utf8')
   const length = body.length
@@ -64,7 +66,7 @@ function readBody(req) {
   })
 }
 
-/** 一条会话摘要，形状与 `session/list` 的 items 对齐。 */
+/** 一条会话列表项，结构与 `session/list` 的 items 对齐。 */
 export function sessionItem({ id = 's1', title = '会话', cwd = '/work/a', updatedAt = 1, running = false, projections = {} } = {}) {
   return {
     sessionId: id,
@@ -92,13 +94,21 @@ export function sessionItem({ id = 's1', title = '会话', cwd = '/work/a', upda
  * @param {string} [options.pageType] `/` 的 content-type。
  * @param {number} [options.listStatus] `session/list` 的 HTTP 状态，默认 200。
  * @param {object} [options.listValue] 覆盖 `session/list` 的 value。
+ * @param {object} [options.archiveAllError] `workspace/archiveAllSessions` 返回的
+ *   `RemoteError` 形状 `{ code, message, details? }`。
+ * @param {string[]} [options.newlyArchivedSessionIds] 批量归档成功时的「本次新归档 id」。
+ * @param {object} [options.timelineError] `/timeline/*` 返回的 `RemoteError` 形状
+ *   `{ code, message, details? }`（放在 `result` 里，HTTP 仍 200，与 dsh 一致）。
+ * @param {object} [options.timelineResult] 覆盖 `/timeline/*` 成功时的 `result`。
+ * @param {number} [options.timelineStatus] `/timeline/*` 的 HTTP 错误状态（模拟网关/传输失败）。
+ * @param {boolean} [options.rejectTimeline] `/timeline/*` 一律 403（模拟 Host/Origin 拒绝）。
  * @param {(ctx: object) => boolean|Promise<boolean>} [options.handle] 先于内置路由的钩子；返回 true 表示已处理。
  * @returns {Promise<object>} 服务器句柄。
  */
 export async function createMockHost(options = {}) {
   const token = options.token ?? 'test-token'
   const cookieName = 'dsh-auth-mock'
-  /** 发过就认：真实 dsh 允许多条连接各自的 cookie 并存。 */
+  /** 已发出的 cookie 一律接受：真实 dsh 允许多条连接各自的 cookie 并存。 */
   const issued = new Set()
   let serial = 0
   let expired = false
@@ -107,6 +117,7 @@ export async function createMockHost(options = {}) {
   const calls = {
     connect: 0,
     api: [],
+    timeline: [],
     mux: 0,
     pages: [],
   }
@@ -118,7 +129,7 @@ export async function createMockHost(options = {}) {
     ]
   const asOfSeq = Number.isFinite(options.asOfSeq) ? options.asOfSeq : 120
 
-  /** 每个会话默认造 asOfSeq 条记录（seq 1..asOfSeq），分页逻辑在下面实现。 */
+  /** 每个会话默认生成 asOfSeq 条记录（seq 1..asOfSeq），分页逻辑在下面实现。 */
   function recordsFor(sessionId) {
     if (Array.isArray(options.records?.[sessionId])) return options.records[sessionId]
     return Array.from({ length: asOfSeq }, (_, index) => ({
@@ -192,6 +203,44 @@ export async function createMockHost(options = {}) {
       return // 由 upgrade 事件处理
     }
 
+    // 3.5) Connection 命名通道：`POST /timeline/<method>`（时间线写通道）。
+    // 信封结构：`{ type:'client-request', rpcId, method, payload }`，
+    // 响应：`{ type:'server-response', rpcId, result }`；result 是 `{ok,value}` 或 `{ok:false,error}`。
+    if (req.method === 'POST' && url.pathname.startsWith('/timeline/')) {
+      const method = url.pathname.slice('/timeline/'.length)
+      if (options.rejectTimeline) {
+        res.writeHead(403, { 'content-type': 'text/plain' }).end('origin not trusted')
+        return
+      }
+      if (options.timelineStatus && options.timelineStatus >= 400) {
+        res.writeHead(options.timelineStatus, { 'content-type': 'text/plain' }).end('timeline failed')
+        return
+      }
+      if (!authorized(req)) {
+        res.writeHead(401, { 'content-type': 'text/plain' }).end('unauthorized')
+        return
+      }
+      let body
+      try {
+        body = JSON.parse(await readBody(req))
+      } catch {
+        res.writeHead(400, { 'content-type': 'text/plain' }).end('bad json')
+        return
+      }
+      const badEnvelope =
+        body?.type !== 'client-request' || body?.method !== method || !('payload' in (body ?? {}))
+      calls.timeline.push({ method, payload: body?.payload, envelope: body, badEnvelope })
+      if (badEnvelope) {
+        res.writeHead(400, { 'content-type': 'text/plain' }).end('bad envelope')
+        return
+      }
+      const result = options.timelineError
+        ? { ok: false, error: options.timelineError }
+        : options.timelineResult ?? { ok: true, value: { accepted: true } }
+      sendJson(res, 200, { type: 'server-response', rpcId: body.rpcId, result })
+      return
+    }
+
     // 4) RPC 信封
     if (req.method === 'POST' && url.pathname.startsWith('/api/')) {
       const endpoint = url.pathname.slice('/api/'.length)
@@ -263,6 +312,23 @@ export async function createMockHost(options = {}) {
           return
         }
         sendJson(res, 200, { result: { ok: true, value: { models: [{ id: 'mock-model' }] } } })
+        return
+      }
+
+      if (endpoint === 'workspace/archiveAllSessions') {
+        if (options.archiveAllError) {
+          sendJson(res, 200, { result: { ok: false, error: options.archiveAllError } })
+          return
+        }
+        sendJson(res, 200, {
+          result: {
+            ok: true,
+            value: {
+              archivedSessionIds: options.archivedSessionIds ?? [],
+              newlyArchivedSessionIds: options.newlyArchivedSessionIds ?? [],
+            },
+          },
+        })
         return
       }
 

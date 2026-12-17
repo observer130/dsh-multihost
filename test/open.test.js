@@ -3,12 +3,15 @@ import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 
 import {
+  buildWebUrl,
   buildVscodeUri,
   isPathInWorkspaces,
   normalizeRemotePath,
+  openBrowserCommandFor,
   openCommandFor,
   openUri,
   openVscode,
+  openWeb,
   resolveSshTarget,
   scrubOpenEnv,
 } from '../lib/open.js'
@@ -31,51 +34,51 @@ function fakeSpawn(record, behavior = {}) {
 }
 
 test('resolveSshTarget: 主机名优先，非法时退回 origin 主机名', () => {
-  assert.equal(resolveSshTarget({ name: 'nv50', origin: 'https://192.168.3.50:3080' }), 'nv50')
-  assert.equal(resolveSshTarget({ name: 'user@nv50', origin: 'https://192.168.3.50:3080' }), 'user@nv50')
-  assert.equal(resolveSshTarget({ name: 'a@b@c', origin: 'https://192.168.3.50:3080' }), '192.168.3.50')
-  assert.equal(resolveSshTarget({ name: 'nv50@', origin: 'https://192.168.3.50:3080' }), '192.168.3.50')
-  assert.equal(resolveSshTarget({ name: '办公室 nv50', origin: 'https://192.168.3.50:3080' }), '192.168.3.50')
-  assert.equal(resolveSshTarget({ name: '-oProxyCommand=calc', origin: 'https://10.0.0.5:3080' }), '10.0.0.5')
+  assert.equal(resolveSshTarget({ name: 'host-a', origin: 'https://192.0.2.50:3080' }), 'host-a')
+  assert.equal(resolveSshTarget({ name: 'user@host-a', origin: 'https://192.0.2.50:3080' }), 'user@host-a')
+  assert.equal(resolveSshTarget({ name: 'a@b@c', origin: 'https://192.0.2.50:3080' }), '192.0.2.50')
+  assert.equal(resolveSshTarget({ name: 'host-a@', origin: 'https://192.0.2.50:3080' }), '192.0.2.50')
+  assert.equal(resolveSshTarget({ name: '办公室 host-a', origin: 'https://192.0.2.50:3080' }), '192.0.2.50')
+  assert.equal(resolveSshTarget({ name: '-oProxyCommand=calc', origin: 'https://192.0.2.5:3080' }), '192.0.2.5')
   assert.equal(resolveSshTarget({ name: '', origin: 'not a url' }), null)
   assert.equal(resolveSshTarget({ name: '主机:2222', origin: 'https://[::1]:3080' }), null)
 })
 
 test('normalizeRemotePath: 只接受规范的远端绝对 POSIX 路径', () => {
-  assert.equal(normalizeRemotePath('/home/nwj/meeting_eval'), '/home/nwj/meeting_eval')
-  assert.equal(normalizeRemotePath('/home/nwj/meeting_eval/'), '/home/nwj/meeting_eval')
+  assert.equal(normalizeRemotePath('/srv/workspace'), '/srv/workspace')
+  assert.equal(normalizeRemotePath('/srv/workspace/'), '/srv/workspace')
   assert.equal(normalizeRemotePath('/'), '/')
-  assert.equal(normalizeRemotePath(' /home/nwj '), '/home/nwj')
-  for (const bad of ['', 'relative/path', '/home/../etc', '/home//nwj', '/home/./nwj', '/home/\\nwj', '/home/\u0000x', '/a\\b']) {
+  assert.equal(normalizeRemotePath(' /srv/workspace '), '/srv/workspace')
+  for (const bad of ['', 'relative/path', '/srv/../etc', '/srv//workspace', '/srv/./workspace', '/srv/\\workspace', '/srv/\u0000x', '/a\\b']) {
     assert.equal(normalizeRemotePath(bad), null, bad)
   }
 })
 
 test('buildVscodeUri: 逐段编码，保留路径分隔符', () => {
   assert.equal(
-    buildVscodeUri('nv50', '/home/nwj/meeting_eval'),
-    'vscode://vscode-remote/ssh-remote+nv50/home/nwj/meeting_eval',
+    buildVscodeUri('host-a', '/srv/workspace'),
+    'vscode://vscode-remote/ssh-remote+host-a/srv/workspace',
   )
   assert.equal(
-    buildVscodeUri('user@nv50', '/home/nwj/my project#1'),
-    'vscode://vscode-remote/ssh-remote+user@nv50/home/nwj/my%20project%231',
+    buildVscodeUri('user@host-a', '/srv/my project#1'),
+    'vscode://vscode-remote/ssh-remote+user@host-a/srv/my%20project%231',
   )
   assert.equal(
-    buildVscodeUri('nv50', '/home/中文/项目'),
-    'vscode://vscode-remote/ssh-remote+nv50/home/%E4%B8%AD%E6%96%87/%E9%A1%B9%E7%9B%AE',
+    buildVscodeUri('host-a', '/srv/中文/项目'),
+    'vscode://vscode-remote/ssh-remote+host-a/srv/%E4%B8%AD%E6%96%87/%E9%A1%B9%E7%9B%AE',
   )
-  assert.equal(buildVscodeUri('-bad', '/home/nwj'), null)
-  assert.equal(buildVscodeUri('nv50', '/home/../etc'), null)
+  assert.equal(buildVscodeUri('-bad', '/srv/workspace'), null)
+  assert.equal(buildVscodeUri('host-a', '/srv/../etc'), null)
 })
 
 test('isPathInWorkspaces: 根、子目录通过，前缀碰撞与非规范路径拒绝', () => {
-  const roots = ['/home/nwj/meeting_eval', '/srv/repo/']
-  assert.equal(isPathInWorkspaces('/home/nwj/meeting_eval', roots), true)
-  assert.equal(isPathInWorkspaces('/home/nwj/meeting_eval/sub', roots), true)
+  const roots = ['/srv/workspace', '/srv/repo/']
+  assert.equal(isPathInWorkspaces('/srv/workspace', roots), true)
+  assert.equal(isPathInWorkspaces('/srv/workspace/sub', roots), true)
   assert.equal(isPathInWorkspaces('/srv/repo', roots), true)
-  assert.equal(isPathInWorkspaces('/home/nwj/meeting_evaluation', roots), false)
-  assert.equal(isPathInWorkspaces('/home/nwj/meeting_eval/../other', roots), false)
-  assert.equal(isPathInWorkspaces('/home/nwj/meeting_eval', ['/']), true)
+  assert.equal(isPathInWorkspaces('/srv/workspace-eval', roots), false)
+  assert.equal(isPathInWorkspaces('/srv/workspace/../other', roots), false)
+  assert.equal(isPathInWorkspaces('/srv/workspace', ['/']), true)
 })
 
 test('scrubOpenEnv: 保留桌面环境，去掉 harness/Electron 标记', () => {
@@ -105,7 +108,7 @@ test('openCommandFor: 三平台打开器，只接受 vscode://', () => {
 test('openUri: 启动成功、非零退出、找不到打开器', async () => {
   {
     const record = []
-    const result = await openUri('vscode://vscode-remote/ssh-remote+nv50/home/nwj', {
+    const result = await openUri('vscode://vscode-remote/ssh-remote+host-a/srv/workspace', {
       platform: 'linux',
       watchMs: 50,
       spawnImpl: fakeSpawn(record, { exitCode: 0 }),
@@ -114,7 +117,7 @@ test('openUri: 启动成功、非零退出、找不到打开器', async () => {
     assert.deepEqual(result, { ok: true })
     assert.equal(record.length, 1)
     assert.equal(record[0].command, 'xdg-open')
-    assert.deepEqual(record[0].args, ['vscode://vscode-remote/ssh-remote+nv50/home/nwj'])
+    assert.deepEqual(record[0].args, ['vscode://vscode-remote/ssh-remote+host-a/srv/workspace'])
     assert.equal(record[0].options.detached, true)
     assert.equal(record[0].options.env.DSH_TOKEN, undefined)
     assert.equal(record.unrefed, true)
@@ -150,27 +153,114 @@ test('openUri: 启动成功、非零退出、找不到打开器', async () => {
   }
 })
 
+test('buildWebUrl: 只接受 origin + 非空 token，令牌按查询参数编码', () => {
+  assert.equal(
+    buildWebUrl({ origin: 'https://192.0.2.50:3080', token: 'a+b/c=' }),
+    'https://192.0.2.50:3080/?token=a%2Bb%2Fc%3D',
+  )
+  assert.equal(buildWebUrl({ origin: 'http://host-a', token: 't' }), 'http://host-a/?token=t')
+  assert.equal(buildWebUrl({ origin: 'https://host-a', token: '' }), null)
+  assert.equal(buildWebUrl({ origin: 'https://host-a' }), null)
+  assert.equal(buildWebUrl({ origin: 'ftp://host-a', token: 't' }), null)
+  assert.equal(buildWebUrl({ origin: 'https://host-a/base', token: 't' }), null)
+  assert.equal(buildWebUrl({ origin: 'https://host-a/?x=1', token: 't' }), null)
+  assert.equal(buildWebUrl({ origin: 'https://user@host-a', token: 't' }), null)
+  assert.equal(buildWebUrl({ origin: 'not a url', token: 't' }), null)
+})
+
+test('openBrowserCommandFor: 三平台打开器，只接受 http/https', () => {
+  assert.deepEqual(openBrowserCommandFor('linux', 'https://host-a:3080/?token=t'), {
+    command: 'xdg-open',
+    args: ['https://host-a:3080/?token=t'],
+  })
+  assert.deepEqual(openBrowserCommandFor('darwin', 'http://host-a'), {
+    command: 'open',
+    args: ['http://host-a'],
+  })
+  assert.deepEqual(openBrowserCommandFor('win32', 'https://host-a'), {
+    command: 'rundll32.exe',
+    args: ['url.dll,FileProtocolHandler', 'https://host-a'],
+  })
+  assert.equal(openBrowserCommandFor('linux', 'file:///srv/workspace'), null)
+  assert.equal(openBrowserCommandFor('linux', 'vscode://x'), null)
+  assert.equal(openBrowserCommandFor('linux', 'not a url'), null)
+  assert.equal(openBrowserCommandFor('freebsd', 'https://host-a'), null)
+})
+
+test('openWeb: 交给浏览器但结果不携带令牌；无令牌/坏地址不启动进程', async () => {
+  {
+    const record = []
+    const result = await openWeb({
+      origin: 'https://host-a:3080',
+      token: 'secret',
+      platform: 'linux',
+      watchMs: 50,
+      spawnImpl: fakeSpawn(record, { exitCode: 0 }),
+    })
+    assert.deepEqual(result, { ok: true })
+    assert.deepEqual(record[0].args, ['https://host-a:3080/?token=secret'])
+    assert.equal(JSON.stringify(result).includes('secret'), false)
+  }
+  {
+    const record = []
+    const result = await openWeb({
+      origin: 'https://host-a:3080',
+      token: '',
+      platform: 'linux',
+      spawnImpl: fakeSpawn(record, { exitCode: 0 }),
+    })
+    assert.equal(result.ok, false)
+    assert.equal(result.code, CODE.AUTH_REQUIRED)
+    assert.equal(record.length, 0)
+  }
+  {
+    const record = []
+    const result = await openWeb({
+      origin: 'https://host-a/base',
+      token: 'secret',
+      platform: 'linux',
+      spawnImpl: fakeSpawn(record, { exitCode: 0 }),
+    })
+    assert.equal(result.ok, false)
+    assert.equal(result.code, CODE.BAD_REQUEST)
+    assert.equal(record.length, 0)
+  }
+  {
+    const record = []
+    const error = Object.assign(new Error('spawn xdg-open ENOENT'), { code: 'ENOENT' })
+    const result = await openWeb({
+      origin: 'https://host-a:3080',
+      token: 'secret',
+      platform: 'linux',
+      watchMs: 50,
+      spawnImpl: fakeSpawn(record, { error }),
+    })
+    assert.equal(result.code, CODE.OPEN_NO_HANDLER)
+    assert.equal(JSON.stringify(result).includes('secret'), false)
+  }
+})
+
 test('openVscode: 目标/路径校验通过后交给 OS，返回 URI', async () => {
   const record = []
   const result = await openVscode({
-    host: { name: 'nv50', origin: 'https://192.168.3.50:3080' },
-    path: '/home/nwj/meeting_eval',
+    host: { name: 'host-a', origin: 'https://192.0.2.50:3080' },
+    path: '/srv/workspace',
     platform: 'linux',
     watchMs: 50,
     spawnImpl: fakeSpawn(record, { exitCode: 0 }),
   })
   assert.equal(result.ok, true)
-  assert.equal(result.uri, 'vscode://vscode-remote/ssh-remote+nv50/home/nwj/meeting_eval')
+  assert.equal(result.uri, 'vscode://vscode-remote/ssh-remote+host-a/srv/workspace')
   assert.deepEqual(record[0].args, [result.uri])
 })
 
 test('openVscode: 无目标 / 非法路径不启动进程', async () => {
   const record = []
   const spawnImpl = fakeSpawn(record, { exitCode: 0 })
-  const noTarget = await openVscode({ host: { name: '办公室', origin: 'nope' }, path: '/home/nwj', spawnImpl })
+  const noTarget = await openVscode({ host: { name: '办公室', origin: 'nope' }, path: '/srv/workspace', spawnImpl })
   assert.equal(noTarget.ok, false)
   assert.equal(noTarget.code, CODE.OPEN_NO_TARGET)
-  const badPath = await openVscode({ host: { name: 'nv50' }, path: 'relative', spawnImpl })
+  const badPath = await openVscode({ host: { name: 'host-a' }, path: 'relative', spawnImpl })
   assert.equal(badPath.ok, false)
   assert.equal(badPath.code, CODE.OPEN_BAD_PATH)
   assert.equal(record.length, 0)

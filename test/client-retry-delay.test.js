@@ -1,7 +1,7 @@
 /**
- * 控制/事件流的重连退避：健康连接断开从 3s 起，连续失败逐步放大并封顶。
- * 离线 Host 的“完全不重连”由 startControlBridge 里的 onlineHosts 守卫负责
- * （见 fix/p1-6 的代码路径），这里锁住时间序列。
+ * 控制/事件流的重连退避：连接断开从 3s 起，连续失败逐步放大并封顶。
+ * 离线 Host 完全不重连，由 startControlBridge 里的 onlineHosts 守卫负责；
+ * 这里锁住时间序列。
  */
 import assert from 'node:assert/strict'
 import test from 'node:test'
