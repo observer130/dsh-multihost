@@ -4,9 +4,6 @@ node_modules/
 # 本地自检产物（截图、日志、隔离 DSH_HOME），不入库
 .tmp/
 
-# 开发文档（计划/待办/方案/spike）只保留在本地，不推远程
-docs/
-
 # 发布产物（Release Notes、打包文件）只留在本地
 dist/
 
