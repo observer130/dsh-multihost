@@ -210,3 +210,83 @@ test('批量归档被拒：502 信封透传 remoteCode 与 details，且不改�
     ],
   )
 })
+
+const timelineEdit = {
+  method: 'edit',
+  payload: { sessionId: 's1', action: 'control', target: { kind: 'tree', tree: 't1' }, intent: 'pause' },
+}
+
+test('时间线 edit 转发：会话属于该 Host 才发远端 /timeline/edit，result 原样回传', async (t) => {
+  const { id, post, parse, mock } = await setupHost(t, {
+    items: [sessionItem({ id: 's1', title: 'one' }), sessionItem({ id: 's2', title: 'two' })],
+  })
+  const apiCallsBefore = mock.calls.api.length
+  const res = await post(`/dsh-multihost/api/hosts/${id}/timeline`, timelineEdit)
+  assert.equal(res.statusCode, 200, res.body)
+  assert.deepEqual(parse(res), { ok: true, result: { ok: true, value: { accepted: true } } })
+
+  assert.equal(mock.calls.timeline.length, 1)
+  const call = mock.calls.timeline[0]
+  assert.equal(call.method, 'edit')
+  assert.equal(call.badEnvelope, false)
+  assert.deepEqual(call.payload, timelineEdit.payload)
+  assert.equal(call.envelope.payload.args, undefined, '时间线通道 payload 不走 args')
+  assert.equal(mock.calls.api.length, apiCallsBefore, '时间线写通道不该额外落到 /api')
+  assert.equal(res.body.includes(mock.token), false, '响应里绝不能带令牌')
+})
+
+test('时间线 locale 转发：不需要 sessionId，payload 是语言字符串', async (t) => {
+  const { id, post, parse, mock } = await setupHost(t, {})
+  const res = await post(`/dsh-multihost/api/hosts/${id}/timeline`, { method: 'locale', payload: 'zh' })
+  assert.equal(res.statusCode, 200, res.body)
+  assert.deepEqual(parse(res), { ok: true, result: { ok: true, value: { accepted: true } } })
+  assert.deepEqual(mock.calls.timeline.map((call) => [call.method, call.payload]), [['locale', 'zh']])
+})
+
+test('时间线路由守卫：非法方法 / 畸形信封 / 会话不属于该 Host → 400 且不碰远端', async (t) => {
+  const { id, post, parse, mock } = await setupHost(t, {})
+
+  const cases = [
+    [{ method: 'remove', payload: { sessionId: 's1' } }, /method/],
+    [{ method: 'edit', payload: null }, /payload/],
+    [{ method: 'edit', payload: {} }, /sessionId/],
+    [{ method: 'locale', payload: '' }, /locale/],
+    [{ method: 'edit', payload: { sessionId: 'not-on-this-host' } }, /不属于该 Host/],
+  ]
+  for (const [body, pattern] of cases) {
+    const res = await post(`/dsh-multihost/api/hosts/${id}/timeline`, body)
+    assert.equal(res.statusCode, 400, `${JSON.stringify(body)} → ${res.body}`)
+    const parsed = parse(res)
+    assert.equal(parsed.ok, false)
+    assert.match(parsed.message, pattern)
+  }
+  assert.equal(mock.calls.timeline.length, 0, '守卫拒绝的请求不应发到远端')
+})
+
+test('时间线远端业务拒绝：HTTP 200 原样带回 { ok:false, error }', async (t) => {
+  const error = { code: 'timeline/request-failed', message: 'session "s1" not found', details: { reason: 'x' } }
+  const { id, post, parse } = await setupHost(t, { timelineError: error })
+  const res = await post(`/dsh-multihost/api/hosts/${id}/timeline`, timelineEdit)
+  assert.equal(res.statusCode, 200, res.body)
+  assert.deepEqual(parse(res), { ok: true, result: { ok: false, error } })
+})
+
+test('时间线 cookie 过期：自动换 cookie 重试一次，成功后正常回传', async (t) => {
+  const { id, post, parse, mock } = await setupHost(t, {})
+  mock.expireCookie()
+  const res = await post(`/dsh-multihost/api/hosts/${id}/timeline`, timelineEdit)
+  assert.equal(res.statusCode, 200, res.body)
+  assert.deepEqual(parse(res), { ok: true, result: { ok: true, value: { accepted: true } } })
+  assert.equal(mock.calls.timeline.length, 1)
+  assert.ok(mock.calls.connect >= 2, '应重新走过一次 /connect')
+})
+
+test('时间线远端 HTTP 失败 → 502 信封', async (t) => {
+  const { id, post, parse } = await setupHost(t, { timelineStatus: 500 })
+  const res = await post(`/dsh-multihost/api/hosts/${id}/timeline`, timelineEdit)
+  assert.equal(res.statusCode, 502, res.body)
+  const body = parse(res)
+  assert.equal(body.ok, false)
+  assert.equal(body.code, CODE.INCOMPATIBLE)
+  assert.match(body.message, /HTTP 500/)
+})
