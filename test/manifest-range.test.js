@@ -16,9 +16,9 @@ test('engines.dsh 是范围而非钉死的版本', () => {
 })
 
 /**
- * 插件已按 0.3.0 的面板/契约改造（primitives Menu 定位、changes.open 路由、
- * terminal handBack）；0.2.x 不再作为本机宿主。下限用 -0 是为了同时接受
- * 0.3.0 的 alpha/rc 与正式版。
+ * 插件依赖 0.3.0 起的宿主契约（primitives Menu 定位、changes.open 路由、
+ * terminal handBack），不支持 0.2.x；上限停在 0.4.0 之前。下限带 `-0`
+ * 是为了同时接受 0.3.0 的 alpha/rc 与正式版。
  */
 test('engines.dsh 只接受 0.3.0 及以后', () => {
   assert.match(range, />=0\.3\.0-0/, `engines.dsh 下限必须是 0.3.0：${range}`)

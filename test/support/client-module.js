@@ -1,9 +1,9 @@
 /**
- * 在 Node 里加载浏览器半 bundle 的测试垫片。
+ * 在 Node 里加载客户端半 bundle 的测试辅助模块。
  *
- * `lib/client.js` 顶层只做 `window.__ModuleLoader__.load({ factory })`；
- * 这里接住 factory，用最小 React stub 执行，取得 `__multihostTest` 暴露的纯函数。
- * 不执行 apply()，所以不会装 DOM/WS/store 补丁。
+ * `lib/client.js` 顶层只调用 `window.__ModuleLoader__.load({ id, factory })`；
+ * 这里记录传入的模块定义，再用最小 React stub 执行 factory，取得
+ * `__multihostTest` 暴露的纯函数。不执行 apply()，所以不会安装 DOM/WS/store 补丁。
  */
 import assert from 'node:assert/strict'
 

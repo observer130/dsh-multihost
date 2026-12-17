@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { parseMultipart } from '../lib/remote.js'
 
 /**
- * 造一个网关形状的 multipart：metadata（JSON）+ bytes-N（二进制）。
+ * 构造网关返回的 multipart：metadata（JSON）+ bytes-N（二进制）。
  * @param {string} boundary boundary 值。
  * @param {object} metadata metadata 对象。
  * @param {Buffer[]} chunks 字节分片。

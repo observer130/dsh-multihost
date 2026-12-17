@@ -7,8 +7,8 @@
  *   POST /api/<endpoint>       → 网关信封 `{ result: { ok, value } }`
  *   GET  /api/remote.mux       → WebSocket 升级 + 第一帧 baseline（readWorkspaceBaseline）
  *
- * 目的不是复刻 dsh，而是把「信封 / cookie / 分页 / baseline」这几条**跨机契约**钉死：
- * 远端升级后字段一变，这里会先红，而不是等真机 ui-check 偶发失败。
+ * 目的不是复刻 dsh，而是锁住「信封 / cookie / 分页 / baseline」这几条**跨机契约**：
+ * 远端升级后字段一变，这里会先失败，而不是等真机 ui-check 偶发失败才发现。
  *
  * 零依赖：只 import `node:*` 与 `lib/stream.js` 的帧解码。
  */
@@ -20,7 +20,7 @@ import { decodeFrames } from '../../lib/stream.js'
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 const MAX_BODY_BYTES = 1024 * 1024
 
-/** 拼一帧服务端帧（不加掩码）。 */
+/** 构造一条服务端帧（不加掩码）。 */
 function serverFrame(opcode, payload, { fin = true } = {}) {
   const body = Buffer.isBuffer(payload) ? payload : Buffer.from(String(payload), 'utf8')
   const length = body.length
@@ -64,7 +64,7 @@ function readBody(req) {
   })
 }
 
-/** 一条会话摘要，形状与 `session/list` 的 items 对齐。 */
+/** 一条会话列表项，结构与 `session/list` 的 items 对齐。 */
 export function sessionItem({ id = 's1', title = '会话', cwd = '/work/a', updatedAt = 1, running = false, projections = {} } = {}) {
   return {
     sessionId: id,
@@ -98,7 +98,7 @@ export function sessionItem({ id = 's1', title = '会话', cwd = '/work/a', upda
 export async function createMockHost(options = {}) {
   const token = options.token ?? 'test-token'
   const cookieName = 'dsh-auth-mock'
-  /** 发过就认：真实 dsh 允许多条连接各自的 cookie 并存。 */
+  /** 已发出的 cookie 一律接受：真实 dsh 允许多条连接各自的 cookie 并存。 */
   const issued = new Set()
   let serial = 0
   let expired = false
@@ -118,7 +118,7 @@ export async function createMockHost(options = {}) {
     ]
   const asOfSeq = Number.isFinite(options.asOfSeq) ? options.asOfSeq : 120
 
-  /** 每个会话默认造 asOfSeq 条记录（seq 1..asOfSeq），分页逻辑在下面实现。 */
+  /** 每个会话默认生成 asOfSeq 条记录（seq 1..asOfSeq），分页逻辑在下面实现。 */
   function recordsFor(sessionId) {
     if (Array.isArray(options.records?.[sessionId])) return options.records[sessionId]
     return Array.from({ length: asOfSeq }, (_, index) => ({

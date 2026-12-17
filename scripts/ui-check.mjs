@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * UI 自检（联邦版）：官方侧栏里是否出现远端组、点开远端会话后官方中栏是否渲染远端正文。
+ * UI 自检：官方侧栏里是否出现远端组、点开远端会话后官方中栏是否渲染远端正文。
  *
  * 用法：
  *   node scripts/ui-check.mjs            # 发布前全量：含远端新建会话 + 发消息（≤180s）
@@ -22,8 +22,9 @@ import { OUT, chromePath, loadPuppeteer } from './check-env.mjs'
 const puppeteer = loadPuppeteer()
 fs.mkdirSync(OUT, { recursive: true })
 
-// 联邦模式下不再影子替换，官方那条冲突噪声不会出现；Immer nr:2 是既有噪声（合成
-// retention 的订阅），404 是 favicon 之类，均不影响功能。
+// 这些噪声与功能无关，统一忽略：Immer / client-store 的报错多是合成 retention
+// 订阅的已知噪声，404 多是 favicon，`sidebar.workspaces` 冲突是旧影子树时代
+// 遗留（当前不注册该位置）。
 const KNOWN_NOISE = [
   /\[Immer\]/,
   /\[client-store\] subscriber failed/,
@@ -71,8 +72,8 @@ try {
   const page = await browser.newPage()
   await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 })
 
-  // 记录插件 RPC 的实际结果：发送/新建这类断言不能依赖 innerText
-  // （官方滚动容器里的正文不一定出现在 body.innerText 里）。
+  // 记录插件 RPC 的实际结果：发送、新建这类断言不能依赖 innerText，
+  // 因为官方滚动容器里的正文不一定出现在 body.innerText 里。
   await page.evaluateOnNewDocument(() => {
     const original = window.fetch
     window.__DSH_PB_REQUESTS__ = []
@@ -90,10 +91,10 @@ try {
     }
   })
 
-  // 桌面端的本机目录是系统对话框（Electron 预加载注入 `__DSH_DIRECTORY_PICKER__`）。
-  // 无头实例里给一个固定返回，才能走到「本机 → 选择目录…」的真实分支，
-  // 覆盖 `createWorkspace({path})` 的调用形状（曾把 path 包了两层，
-  // 远端回 `wire field "request" failed boundary validation`）。
+  // 桌面端的本机目录走系统对话框（Electron 预加载注入 `__DSH_DIRECTORY_PICKER__`）。
+  // 无头实例里给一个固定返回，才能走到「本机 → 选择目录…」的真实分支，覆盖
+  // `createWorkspace({ path })` 的调用形状（参数曾被多包一层，远端会回
+  // `wire field "request" failed boundary validation`）。
   const LOCAL_PICK_DIR = path.join(OUT, 'ui-local-ws')
   fs.mkdirSync(LOCAL_PICK_DIR, { recursive: true })
   await page.evaluateOnNewDocument((dir) => {
@@ -106,8 +107,6 @@ try {
   })
   page.on('pageerror', (error) => consoleErrors.push(String(error)))
 
-  // 交付物卡片的两条按会话路由：远端会话必须走 /dsh-multihost/api/asset 转发，
-  // 直接打本机 /api/changes.* 只会 404（卡片就不出现）。§10 用这两份记录断言。
   // 本机「添加工作区」的请求结果：桌面端走系统对话框后由官方
   // `workspace/create` 建行，用响应判定（行可能是已有的，重复跑不会新出现）。
   const localCreateCalls = []
@@ -119,6 +118,8 @@ try {
       .catch(() => localCreateCalls.push({ status: response.status(), ok: false }))
   })
 
+  // 交付物卡片的两条按会话路由：远端会话必须走 /dsh-multihost/api/asset 转发，
+  // 直接打本机 /api/changes.* 只会 404（卡片就不出现）。§10 用这两份记录断言。
   const assetProxies = []
   const directChanges = []
   const rpcCalls = []
@@ -147,8 +148,8 @@ try {
     if (url.includes('/api/changes.')) directChanges.push({ status: response.status(), url: url.replace(/^https?:\/\/[^/]+/, '') })
   })
 
-  // 插件自己的路由失败要留证据（5xx 只会在 console 里留一行「Failed to load resource」，
-  // 看不出是哪个端点、为什么）。失败时把 body 一并发到 ui-check.json。
+  // 插件自己的路由失败要留证据：console 里通常只有一行「Failed to load resource」，
+  // 看不出是哪个端点、为什么。失败时把响应 body 一并发到 ui-check.json。
   const apiErrors = []
   page.on('response', async (response) => {
     const url = response.url()
@@ -172,18 +173,12 @@ try {
   })
 
   await page.goto(base, { waitUntil: 'networkidle2', timeout: 40000 })
-  // 官方树会异步出本机工作区，远端组要等第一轮 /state 回来（5s 内）。
+  // 先等官方树异步画出本机工作区。
   await until('侧栏出现工作区行', () => page.evaluate(() => document.querySelectorAll('[data-row-key^="workspace:"]').length > 0), 30000)
-  // 远端组要等第一轮 /state（5s 内）投影进 store
+  // 远端组要等第一轮 /state（5s 内）投影进 store，这里多留 1s 余量。
   await sleep(6000)
 
-  /**
-   * 从页面里读 Host 名单。
-   *
-   * 侧栏不再把「· 主机名」写进工作区标题（主机行已经承担了来源），所以归属
-   * 只能从 `data-row-key` 读：合成的行 key 是 `workspace:multihost:<hostId>:…`，
-   * 本机真工作区是 `workspace:<官方 id>`（不带前缀）。
-   */
+  /** 从页面里读 Host 名单与状态（同源请求 `/state`）。 */
   const hosts = await page.evaluate(async () => {
     try {
       const response = await fetch('/dsh-multihost/api/state', { credentials: 'same-origin' })
@@ -195,8 +190,8 @@ try {
           name: host.name,
           status: typeof host.status === 'string' ? host.status : null,
           cached: Array.isArray(host.workspaces) ? host.workspaces.length : 0,
-          // 侧栏里有没有主机行：登记着、没被停用就一定画——离线且零缓存也要留标签
-          // （重启后缓存过期，曾经整行消失过）。
+          // 侧栏里有没有主机行：已登记且未停用就一定画，离线、零缓存也留标签
+          // （回归：重启后缓存过期时整行消失过）。
           hasRow: host.enabled !== false,
         }))
     } catch {
@@ -229,6 +224,9 @@ try {
       } catch {
         /* 反查失败只影响 host 标记，不影响其它断言 */
       }
+      // 归属从 `data-row-key` 读：主机行已经承担来源显示，工作区标题里不带
+      // 「· 主机名」。合成行 key 是 `workspace:multihost:<hostId>:…`，
+      // 本机真工作区是 `workspace:<官方 id>`（不带前缀）。
       const rows = [...document.querySelectorAll('[data-row-key^="workspace:"], [data-row-key^="session:"]')]
       const groups = []
       const sessions = []
@@ -249,7 +247,7 @@ try {
           host: hostId && hostId !== 'local' ? byId.get(hostId) ?? hostId : null,
           isHostRow: match ? match[2] === 'hostroot' : false,
           expanded: row.getAttribute('aria-expanded'),
-          // 官方"按工作区树"靠这个 CSS 变量做缩进：主机行 0px，子工作区 12px
+          // 官方「按工作区树」靠这个 CSS 变量做缩进：主机行 0px，子工作区 12px
           indent: getComputedStyle(row).getPropertyValue('--dsh-workspace-indent').trim(),
           selected: /selected|selectedRow/i.test(row.className) || row.getAttribute('aria-selected') === 'true',
         }
@@ -266,15 +264,16 @@ try {
       }
     }, hosts)
 
-  // ---- 1) 树的形态：主机分组（1.2.0 起默认开）----
+  // ---- 1) 树的结构：主机分组默认开启 ----
   // 官方树支持任意层级，主机层是投影出来的：远端路径带 `主机:` 前缀、每台主机一个
-  // 合成父工作区（本机用 `/`）。所以加载后应该只有「本机 / 各主机」三行。
+  // 合成父工作区（本机用 `/`）。所以加载后顶层应该只有主机行：本机一行，
+  // 加上每台未停用的远端主机。
   const tree = await readTree()
   const hostRowTexts = ['本机', ...hostNames]
   const isHostRow = (row) => row.isHostRow === true
   const hostRows = tree.groups.filter(isHostRow)
-  // 本机根如果正是当前会话所在组，会按 keep 规则保持展开；只有**远端**组
-  // 必须默认收起。这里不能把本机工作区/会话算进“未收起”的断言。
+  // 本机根若正是当前会话所在组，会按 keep 规则保持展开；只有远端组必须默认
+  // 收起，所以这里不能把本机工作区/会话算进「未收起」的断言。
   const workspaceRowsAtLoad = tree.groups.filter(
     (row) => !isHostRow(row) && row.hostId && row.hostId !== 'local',
   )
@@ -501,11 +500,10 @@ try {
   // 主机行不是真工作区：hover 出来的「…」菜单（重命名 / 在文件夹中显示 / 删除）
   // 和「新会话」都不该渲染，右键也不该弹菜单。
   //
-  // 这里不靠 hover 判断：headless Chrome 报 (hover: none)，官方那条
-  // `@media (hover:hover){.projectRow:hover .rowActions{…}}` 根本不生效，而
-  // `@media (hover:none)` 分支又会让展开行的 .rowActions 常显——hover 相关的结果
-  // 在自动化里没有参考价值。可靠的是按钮自身的 computed display：官方从不给它
-  // 设 none，只有我们那条主机行规则会压成 none。
+  // 不靠 hover 判断：headless Chrome 报 (hover: none)，官方
+  // `@media (hover:hover){.projectRow:hover .rowActions{…}}` 不生效，而
+  // `@media (hover:none)` 又让展开行的 .rowActions 常显，结果没有参考价值。
+  // 可靠的是按钮自身的 computed display：官方从不设 none，只有主机行规则会压成 none。
   const rowActionsOf = (key) =>
     page.evaluate((rowKey) => {
       const row = document.querySelector(`[data-row-key="${rowKey}"]`)
@@ -575,7 +573,7 @@ try {
   await page.keyboard.press('Escape').catch(() => {})
   await sleep(400)
 
-  // 回归：按目录合成、又没有正式会话的空组不该出现（用户验收时撞到的「未分组」空组）
+  // 回归：按目录合成、又没有正式会话的空组不该出现（验收时出现过空的「未分组」组）
   const emptySynthetic = await page.evaluate(async () => {
     try {
       const state = await fetch('/dsh-multihost/api/state', { credentials: 'same-origin' }).then((response) => response.json())
@@ -603,7 +601,7 @@ try {
     problems.push(`空的合成工作区出现在了侧栏：${emptySynthetic.join('、')}`)
   }
 
-  // ---- 1b) 远端工作区组默认收起（1.2.0）----
+  // ---- 1b) 远端工作区组默认收起 ----
   // 主机展开后，子工作区（会话组）应全部收起；插件只在新组第一次出现时写一次
   // 折叠状态（`uiWorkspace.view.setGroupExpanded`），用户手动展开后重载要保留。
   const readRemoteRows = () =>
@@ -634,7 +632,7 @@ try {
   first.autoCollapse = collapsed
   if (remoteGroups.length > 0 && !collapsed) problems.push('远端工作区组没有默认收起（15s 内仍展开）')
 
-  // ---- 1c) 「添加工作区」对话框：主机选择 + 远端目录浏览（1.2.0）----
+  // ---- 1c) 「添加工作区」对话框：主机选择 + 远端目录浏览 ----
   const addButton = await page.evaluate(() => {
     const buttons = [...document.querySelectorAll('button[aria-label]')].filter(
       (node) => node.offsetParent !== null && (node.getAttribute('aria-label') ?? '').includes('工作区'),
@@ -672,7 +670,7 @@ try {
     await sleep(600) // 等 Modal 的入场动画结束，否则截图是半透明的
     await page.screenshot({ path: path.join(OUT, 'ui-0-add-workspace.png') })
 
-    // 切到第一台远端主机：只读地列出远端目录，截图后取消（真正的写入在 §8）。
+    // 切到第一台远端主机：只读取远端目录，截图后取消（真正的写入在 §8）。
     const switched = await page.evaluate((name) => {
       const chip = [...document.querySelectorAll('button')].find(
         (node) => node.offsetParent !== null && (node.innerText ?? '').trim() === name,
@@ -729,8 +727,8 @@ try {
     if (!opened) continue
     await sleep(700)
     const expanded = await readTree()
-    // 只取远端主机下的会话：本机根现在可能因为“当前会话不收起”保持展开，
-    // 不能把本机会话当成远端会话点开（否则会点到空白的「新会话」）。
+    // 只取远端主机下的会话：本机根可能因「当前会话不收起」保持展开，
+    // 不能把本机会话当成远端会话点开（会点到空白的「新会话」）。
     remoteSessions = expanded.sessions.filter((session) => session.hostId && session.hostId !== 'local')
     if (remoteSessions.length > 0) {
       firstRemoteKey = group.key
@@ -773,9 +771,9 @@ try {
     if (!sessionOpened) problems.push('点开远端会话后中栏没有切到会话视图（20s）')
     const hydrated = await until(
       '远端会话正文',
-      // 0.2.3 起会话正文由 `conversation.chat.node` 槽位挂载、CSS Module 类名是
-      // 构建期哈希（`HhqTxW_markdown` 之类），不能再靠类名语义匹配；数据属性稳定。
-      // 旧版本保留 markdown/message 类名兜底。
+      // 正文节点优先认稳定数据属性：`conversation.chat.node` 槽位、`data-chat-flow-kind`、
+      // `data-chat-turn`；CSS Module 类名带构建期哈希（如 `HhqTxW_markdown`），
+      // 旧类名匹配 `[class*="markdown" i]` / `[class*="message" i]` 只作兼容回退。
       () => page.evaluate(
         () => document.querySelectorAll([
           '[data-slot="conversation.chat.node"]',
@@ -840,8 +838,8 @@ try {
     await page.screenshot({ path: path.join(OUT, 'ui-3-remote-session.png') })
 
     // ---- 3a) 官方标题栏「更多操作 → 在应用中打开 → VS Code」 ----
-    // 这是本次唯一的交互改动：官方菜单/按钮不变，只把 app === 'vscode'
-    // 的远端请求改写成 Remote-SSH URI。dev-server 必须带 shim 启动：
+    // 官方菜单/按钮不变，只把 app === 'vscode' 的远端请求改写成 Remote-SSH URI。
+    // dev-server 必须带 shim 启动：
     //   DSH_TEST_SHIMS=1 scripts/dev-server.sh
     // shim 的 xdg-open 只记录 URI，不真的弹 VS Code。
     const shimUriFile = path.join(OUT, 'open-vscode-uri.txt')
@@ -909,10 +907,10 @@ try {
 
 
     // ---- 3b) 远端工作区里点「新会话」：应像本机一样回到起始页 ----
-    // 远端空白会话也要让官方看见 blank=true，否则中栏直接落进一个空对话，
-    // 用户会以为「新会话」没有生效（远端会话的 blank 以前被强行置 false）。
+    // 远端空白会话也要让官方看到 blank=true，否则中栏直接落进一个空对话，
+    // 用户会以为「新会话」没有生效（回归：远端会话的 blank 曾被强行置 false）。
     if (remoteCompatError) {
-      // 低于 0.2.3 的远端不在兼容范围：探活已给出 compatError，不拿它跑写断言。
+      // 探活报出 compatError 时不跑写断言（契约不兼容先跳过）。
       first.newSessionSkipped = remoteCompatError
       first.newSessionClicked = false
     } else {
@@ -1387,7 +1385,7 @@ try {
     }
   }
 
-  // ---- 8) 在远端目录上添加工作区（1.2.0）----
+  // ---- 8) 在远端目录上添加工作区 ----
   // 选一个远端已存在、但还没登记成工作区的目录：在对话框里选主机 → 输入路径 →
   // 打开 → 远端 `workspace/create` → 侧栏出现该工作区行（按投影出来的行 key
   // 精确匹配，不靠标题文本）→ 用 `workspace/delete` 清掉。只注册/注销目录，
@@ -1406,7 +1404,8 @@ try {
       return null
     }, candidates)
     first.remoteAddWorkspace = { target }
-    // 登记前的工作区集合：万一对话框把别的目录登记了（历史 bug），清理能兜住。
+    // 登记前的工作区集合：万一对话框把别的目录也登记了（旧版出过这种问题），
+    // 清理时能一并处理。
     const workspacesBefore = await page.evaluate(async () => {
       try {
         const state = await (await fetch('/dsh-multihost/api/state', { credentials: 'same-origin' })).json()
@@ -1440,9 +1439,9 @@ try {
     /**
      * 清理这次自检登记的远端工作区。
      *
-     * 除了目标路径，还要收拾「意外多出来的」：旧版对话框会拿已列出目录去登记
-     * （输入一个目录却登记了它的父目录），只按 cwd 找目标会漏掉它，让远端留下
-     * 一条工作区登记（还会改变侧栏的目录层级）。
+     * 除了目标路径，还要收拾「意外多出来的」：对话框出过把父目录当成目标登记
+     * 的问题，只按 cwd 找目标会漏掉它，让远端留下一条工作区登记（还会改变
+     * 侧栏的目录层级）。
      */
     const remove = async () => {
       const found = await findWorkspace().catch(() => null)
@@ -1507,8 +1506,8 @@ try {
           return Boolean(button)
         })
         if (!opened) throw new Error('找不到「添加工作区」按钮')
-        // 桌面端的本机选择器是 native 能力：对话框先渲染「系统对话框」分支，
-        // 路径框只在非 native 分支里，所以先切到远端主机再等路径框。
+        // 桌面端的本机选择器走原生系统对话框：对话框先渲染「系统对话框」分支，
+        // 路径框只在非原生分支里，所以先切到远端主机再等路径框。
         await until(
           '对话框打开',
           () => page.evaluate(() => (document.body.innerText ?? '').includes('选择工作区目录')),
@@ -1637,7 +1636,7 @@ try {
     }
   }
 
-  // ---- 9) 折叠迁移 + 分组方式联动（1.2.0）----
+  // ---- 9) 折叠迁移 + 分组方式联动 ----
   // 9a 一次性迁移：展开一个远端工作区组 → 官方记住 → 清插件标记重载 → 又被收起。
   // 9b 视图选项切到「按工作区」→ 分组自动退场、行回到平铺（真实路径 + 主机后缀）。
   // 9c 切回「按工作区树」→ 主机行回来。
@@ -1676,7 +1675,7 @@ try {
       if (!(await expandHost(name))) problems.push(`重载后找不到主机行「${name}」`)
     }
     await sleep(1000)
-    // 当前会话所在组按 keep 规则会保持展开；迁移断言只要求“探针组”
+    // 当前会话所在组按 keep 规则会保持展开；迁移断言只要求「探针组」
     // 在它不是当前会话组时重新收起。
     const probeState = await until(
       '重载后读取探针组折叠状态',
@@ -1720,7 +1719,7 @@ try {
     problems.push('找不到任何远端工作区行（迁移无法验证）')
   }
 
-  // 9b 视图选项 → 按工作区：分组自动退场，行为平铺的真实路径
+  // 9b 视图选项 → 按工作区：分组自动退场，行回到平铺（真实路径 + 主机后缀）
   const openViewOptions = async () => {
     const opened = await page.evaluate(() => {
       const button = [...document.querySelectorAll('button[aria-label]')].find(
@@ -1854,15 +1853,15 @@ try {
         status: card.querySelector('.dshp-host-badge')?.innerText?.trim() ?? null,
         buttons: [...card.querySelectorAll('.dshp-host-actions button')].map((node) => (node.innerText ?? '').trim()),
       })),
-      // 旧版的侧栏块与排序按钮必须绝迹
+      // 旧版遗留的侧栏块与排序按钮不能再出现
       hasSidebarHeading: text.includes('侧栏') || text.includes('按主机分组') || text.includes('收起全部远端工作区'),
       hasMoveButtons: [...panel.querySelectorAll('button')].some((node) => /^[↑↓]$/.test((node.innerText ?? '').trim())),
       addButtons: [...panel.querySelectorAll('button')].filter((node) => (node.innerText ?? '').trim() === '添加').length,
-      // build 号页脚已移除；「添加」跟最后一张卡片的下方、左边缘对齐
+      // build 号页脚已移除；「添加」按钮要位于最后一张卡片下方，并与卡片左边缘对齐
       hasBuildText: /build\s+\d{4}-/.test(text),
-      // 凭据文案已按用户反馈整体移除：只留 红/绿/黄 状态点 + 在线/离线/需要令牌 徽标
+      // 凭据文案已按用户反馈整体移除：只留红/绿/黄状态点 + 在线/离线/需要令牌徽标
       credentialText: /凭据|cookie/i.test(text),
-      // 旧版还有个 title="cookie ✓" 的调试悬浮文案，属性值不在 innerText 里，单独查
+      // 旧版另有 `title="cookie ✓"` 的调试悬浮文案，属性值不在 innerText 里，需要单独查
       credentialTitle: [...panel.querySelectorAll('[title]')].some((node) => /cookie|凭据/i.test(node.getAttribute('title') ?? '')),
       addBelowCards: (() => {
         const add = [...panel.querySelectorAll('button')].find((node) => (node.innerText ?? '').trim() === '添加')
@@ -1872,7 +1871,7 @@ try {
         const rect = add.getBoundingClientRect()
         return { below: rect.top >= last.bottom, alignedLeft: Math.abs(rect.left - cards[0].getBoundingClientRect().left) <= 1 }
       })(),
-      // 设置导航里我们那条：0.2.3 走 settings.section.icon，不再改 DOM。
+      // 设置导航里我们那条：图标走 settings.section.icon，不再改 DOM。
       navIcon: (() => {
         const button = [...document.querySelectorAll('nav button')]
           .find((node) => (node.textContent ?? '').trim() === '远程主机')
@@ -1890,7 +1889,7 @@ try {
   if (!settingsPage) {
     problems.push('设置页找不到「远程主机」内容（.dshp-set 未渲染）')
   } else {
-    // 状态徽标文案：离线一律叫「离线」（用户验收反馈：不该出现「连不上」）
+    // 状态徽标只用固定文案：离线一律叫「离线」（验收反馈：不该出现「连不上」）
     const STATE_LABELS = new Set(['在线', '离线', '需要令牌', '证书不受信', '不是 dsh', '版本不兼容', '超时', '已停用'])
     for (const host of settingsPage.hosts ?? []) {
       if (host.status && !STATE_LABELS.has(host.status)) {
@@ -1939,7 +1938,8 @@ try {
       fields: [...form.querySelectorAll('.dshp-field > label')].map((node) => (node.innerText ?? '').trim()),
       inputs: form.querySelectorAll('input').length,
       footer: [...scope.querySelectorAll('button')].map((node) => (node.innerText ?? '').trim()).slice(0, 8),
-      // 「跳过证书校验」那行以前继承对话框的 14px，比旁边 12px 的字段标签大一号
+      // 「跳过证书校验」曾继承对话框的 14px，比旁边 12px 的字段标签大一号
+      // （回归：两处字号要一致）
       checkFont: (() => {
         const label = form.querySelector('.dshp-check')
         if (!label) return null
@@ -2090,8 +2090,8 @@ try {
       } catch {
         /* 下面按形状不合格处理 */
       }
-      // 官方 `isChangesSummary` 的必填项（turn/cwd/files）；旧远端（0.2.2）的
-      // 摘要没有 cwd，官方客户端会按 missing 处理，卡片本来就不会渲染。
+      // 官方 `isChangesSummary` 的必填项（turn/cwd/files）；旧格式摘要没有 cwd
+      // （0.2.x 就是如此），官方客户端会按 missing 处理，卡片本来就不会渲染。
       // 这不是转发的回归，和 HTTP 404 一样记 skipped。
       const cardShape = Boolean(
         summary
@@ -2107,7 +2107,7 @@ try {
     } else if (summaryProbe.cardShape !== true) {
       first.changesCard = { skipped: '远端摘要缺官方卡片必填字段（turn/cwd/files），官方客户端按 missing 处理' }
     } else {
-      // 展开 owning Host 与工作区（行 key 是投影出来的虚拟 id），再点中那条会话
+      // 先展开该会话所属主机与工作区（行 key 是投影出来的虚拟 id），再点中那条会话
       const expandRow = async (rowKey) => {
         const clicked = await page.evaluate((key) => {
           const row = document.querySelector(`[data-row-key="${CSS.escape(key)}"]`)
@@ -2150,9 +2150,9 @@ try {
         (item) => item.status >= 400 && item.url.includes(encodeURIComponent(changesFixture.sessionId)),
       )
       if (directHits.length > 0) problems.push(`仍有直连 /api/changes.* 的失败请求：${JSON.stringify(directHits.slice(0, 2))}`)
-      // 同一轮顺手核对回复下的 👍/👎：0.2.2 的 messageFeedback 是 Remote 名字空间，
-      // 不转发就会在本机读不到远端会话的反馈，条形下方显示「反馈状态加载失败」。
-      // 反馈状态是懒加载的（首次 focus/悬停评分按钮才读），所以这里主动 focus 一下。
+      // 同一轮顺带核对回复下的 👍/👎：messageFeedback 走远端 RPC，不转发就会
+      // 在本机读不到远端会话的反馈，评分条下方显示「反馈状态加载失败」。
+      // 反馈状态是懒加载的（首次 focus 或悬停评分按钮才读），所以这里主动 focus 一下。
       const feedbackFocused = await page.evaluate(() => {
         const button = [...document.querySelectorAll('button[aria-label]')].find(
           (node) => node.getAttribute('aria-label') === '好的回答',
@@ -2196,10 +2196,10 @@ try {
   // 「自动化任务」是全局跨会话视图，和「插件」页一样只应显示本机的东西：
   // 远端任务混进来会被当成本机任务操作（改期/删除会打到别的机器上）。
   // 这里用官方信封独立读本机 catalog，核对 ① 面板能列出本机任务；
-  // ② 插件不再暴露合并路由。
+  // ② 插件不提供合并路由。
   {
     // 前面的设置页收尾只按了一次 Escape（关的是「添加主机」弹窗），设置浮层
-    // 可能还盖在页面上；重载一次拿干净页面再切到自动化任务页。
+    // 可能还盖在页面上；重载一次得到干净页面再切到自动化任务页。
     await page.goto(base, { waitUntil: 'networkidle2', timeout: 40000 })
     await until(
       '重载后侧栏出现工作区行',
@@ -2281,8 +2281,8 @@ try {
 
   // ---- 12) 本机添加工作区：走新会话下拉的「添加工作区」 ----
   // 这条路径和侧栏「+」不同：它由本插件的 picker → adoptDirectory →
-  // `createWorkspace({ path })` 完成。历史上这里把 path 又包了一层，远端
-  // 边界校验直接拒绝，表现就是「本机添加工作区失败」。
+  // `createWorkspace({ path })` 完成。历史上这里把 path 多包了一层，边界
+  // 校验直接拒绝，表现为「本机添加工作区失败」。
   // 当前中栏可能停在远端会话；先切回本机会话，避免「新会话」落进远端工作区。
   const localTree = await readTree()
   const localTarget = localTree.sessions.find((row) => !row.hostId || row.hostId === 'local')

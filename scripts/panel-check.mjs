@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * 派生面板自检：远端文档预览 + 定时任务目录。
+ * 派生面板自检：远端文档预览、自动化任务页、会话面板与子代理。
  *
  *   node scripts/panel-check.mjs            # 用 $DSH_TEST_OUT/pb-web.log（默认 .tmp/）里的实例
  *   node scripts/panel-check.mjs --base <url>
  *
- * 与 ui-check 分开：这两项依赖远端数据（有交付物的会话、真实任务），
- * 不是每个环境都齐；缺数据时记为 skipped，不算失败。
+ * 与 ui-check 分开：这几项依赖远端数据（有交付物的会话、真实任务、带子代理的
+ * 会话），不是每个环境都齐；缺数据时记为 skipped，不算失败。
  *
  * 产物：.tmp/panel-check.json、panel-preview.png（DSH_TEST_OUT 可覆盖）
  * 退出码：0 通过（含 skipped）；1 有断言失败或页面报错。
@@ -46,7 +46,7 @@ try {
   page.on('pageerror', (error) => consoleErrors.push(String(error)))
 
   await page.goto(base, { waitUntil: 'networkidle2', timeout: 40000 })
-  // 联邦模式下没有影子树（`.dshp-root` 是 v8 的类名），等官方行出现即可
+  // 没有影子树（`.dshp-root` 是旧版影子树的类名），等官方工作区行出现即可
   await page.waitForFunction(() => document.querySelectorAll('[data-row-key^="workspace:"]').length > 0, {
     timeout: 30000,
   })
@@ -223,8 +223,8 @@ try {
         .find((button) => button.getAttribute('aria-label') === '自动化任务')?.click()
     })
     await new Promise((resolve) => setTimeout(resolve, 2500))
-    // dsh 0.2.2 的「自动化任务」页默认只看「已开启」，夹具里的任务可能早已投递完
-    // （status=inactive），不点「全部」是看不到的——这不是插件的数据问题。
+    // 「自动化任务」页默认只看「已开启」，夹具里的任务可能早已投递完
+    // （status=inactive），不点「全部」是看不到的；这不是插件的数据问题。
     const filter = await page.evaluate(() => {
       const all = [...document.querySelectorAll('button, [role="tab"], [role="radio"]')].find(
         (node) => (node.textContent ?? '').trim() === '全部',
@@ -242,9 +242,8 @@ try {
     if (listed.length === 0) problems.push('「自动化任务」页没有列出本机任务')
   }
 
-  // 会话面板：alpha.3 把子代理/后台任务/共享任务从标题栏迁到了
-  // conversation.session.panel.section；这里按新 DOM 断言环境和子代理分栏，
-  // 子代理行仍然要能点开子会话。
+  // 会话面板：子代理、后台任务、共享任务放在 conversation.session.panel.section
+  // 里；这里按当前 DOM 断言环境和子代理分栏，子代理行仍要能点开子会话。
   const panelFixture = await page.evaluate(async () => {
     const state = await (await fetch('/dsh-multihost/api/state', { credentials: 'same-origin' })).json()
     for (const host of state.hosts ?? []) {
@@ -303,7 +302,7 @@ try {
         problems.push('打开远端会话后找不到会话面板开关')
       } else {
         // 面板停靠/浮层有 160ms 进出动画；等它稳定再读分栏，否则可能读到
-        // 正在退场的旧 DOM，截图后就消失了。
+        // 正在消失的旧 DOM，截图后就对不上了。
         await new Promise((resolve) => setTimeout(resolve, 700))
         const expanded = await page.evaluate(() =>
           document.querySelector('[data-session-panel-toggle]')?.getAttribute('aria-expanded'),
@@ -322,9 +321,9 @@ try {
             const sub = document.querySelector('[data-session-panel-section="subagents"]')
             const rows = sub
               ? [
-                // 0.3.0：子代理列表改走通用「活动」列表，行是 [data-activity-row]
+                // 子代理列表走通用「活动」列表，行是 [data-activity-row]
                 ...sub.querySelectorAll('[data-session-panel-activities="subagents"] [data-activity-row]'),
-                // 0.2.x：tree 结构
+                // 旧版 tree 结构
                 ...sub.querySelectorAll('[data-subagents-section] [role="treeitem"], [data-subagents-section] button'),
               ]
                 .map((node) => (node.innerText ?? node.getAttribute('aria-label') ?? '').replace(/\s+/g, ' ').trim())
@@ -380,7 +379,7 @@ try {
                 title: document.title,
                 header,
                 changed: document.title !== previous,
-                // 0.3.0 子会话在主视图里既改标题也改 conversation.header 面包屑
+                // 子会话在主视图里会同时改标题和 conversation.header 面包屑
                 navigated: document.title !== previous || (header !== '' && header !== previousHeader),
                 breadcrumb,
               }

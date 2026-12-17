@@ -5,7 +5,7 @@ import test from 'node:test'
 /**
  * 冒烟：真实 import 全部宿主半模块。
  *
- * `node --check` 只查语法，查不出「import 的导出名不存在」——那要到运行时才炸，
+ * `node --check` 只查语法，查不出「import 的导出名不存在」；要等到运行时才出错，
  * 表现为插件整个不激活、侧栏退回官方树。这条测试在 CI 里就能拦住。
  */
 test('宿主半模块可被真实导入，导出齐全', async () => {
@@ -63,8 +63,8 @@ test('宿主半模块可被真实导入，导出齐全', async () => {
 /**
  * 把 /session 路由真跑一遍（假 ctx + 假 req/res）。
  *
- * 上一次事故：清理时误删 `import { LOCAL_HOST_ID }`，模块能导入、但路由一执行就
- * ReferenceError，服务端 502、客户端显示「原生渲染失败」。只做 import 检查抓不到
+ * 回归背景：清理时曾误删 `import { LOCAL_HOST_ID }`，模块能导入，但路由一执行就
+ * 抛 ReferenceError，服务端 502、客户端显示「原生渲染失败」。只做 import 检查抓不到
  * 函数体内的引用，所以这里真的调用一次处理器。
  */
 test('session 路由处理器可执行，不抛引用错误', async () => {
@@ -91,8 +91,8 @@ test('session 路由处理器可执行，不抛引用错误', async () => {
   }
   apply(ctx, { probeIntervalMs: 60000 })
 
-  // 0.2.3+ 的宿主准入是第一层；除 health 外每个 HTTP/WS 入口都必须显式
-  // auth:'required'，避免以后新增路由漏写又退回插件 guard 单层。
+  // 宿主准入是第一层：除 health 外，每个 HTTP/WS 入口都必须显式
+  // `auth: 'required'`，避免以后新增路由漏写、退回只有插件 guard 单层。
   for (const route of [...routes, ...upgrades]) {
     const expected = route.path === '/dsh-multihost/api/health' ? 'anonymous' : 'required'
     assert.equal(route.auth, expected, `${route.path} 的 auth 必须是 ${expected}`)
@@ -138,7 +138,7 @@ test('session 路由处理器可执行，不抛引用错误', async () => {
       Promise.resolve(sessionRoute.handler(req, res)).catch(reject)
     })
 
-  // 本机分支：必须走 LOCAL_HOST_ID 比较（这行曾经抛 ReferenceError）
+  // 本机分支：必须走 LOCAL_HOST_ID 比较（回归：这里曾抛 ReferenceError）
   const local = await call('/dsh-multihost/api/session?hostId=local&id=x&limit=5')
   assert.ok([200, 400, 502].includes(local.statusCode), `本机 session 路由状态异常: ${local.statusCode}`)
 
@@ -224,7 +224,7 @@ test('rpc 路由处理器可执行，白名单生效', async () => {
   assert.equal(missing.statusCode, 404)
 
   // 无 body 的写请求也必须能过 guard（客户端 delete / probe 都不带 body）。
-  // 这里只验证“不是 415”：Host 不存在时应走到业务分支并返回 404。
+  // 这里只验证「不是 415」：Host 不存在时应走到业务分支并返回 404。
   const noBody = (method, url) =>
     new Promise((resolve, reject) => {
       const req = {
@@ -265,7 +265,7 @@ test('rpc 路由处理器可执行，白名单生效', async () => {
 
 /**
  * `/health` 的 version 必须来自 package.json。
- * 之前这里写死 0.1.0，包已经到 0.5.0 还在报旧版本，排查时极易误判。
+ * 之前版本号写死在代码里，包升级后仍报旧版本，排查时极易误判。
  */
 test('health 版本与 package.json 一致', async () => {
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))

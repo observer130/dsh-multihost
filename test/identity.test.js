@@ -119,7 +119,7 @@ test('groupSessions 带 registry：注册表驱动分组/改名标题/未分组�
   const items = [
     { sessionId: 's1', cwd: '/a', updatedAt: 10, projections: { values: { title: '一' } } },
     { sessionId: 's2', cwd: '/a', updatedAt: 30, projections: { values: { title: '二' } } },
-    // 未归属任何注册工作区 → 未分组桶（不再按 cwd 造伪工作区）
+    // 未归属任何注册工作区 → 未分组桶（不按 cwd 造伪工作区）
     { sessionId: 's3', cwd: '/srv/loose', updatedAt: 50, projections: { values: { title: '三' } } },
   ]
   const groups = groupSessions('h_1', items, registry)
@@ -127,7 +127,7 @@ test('groupSessions 带 registry：注册表驱动分组/改名标题/未分组�
   // 注册工作区全部出组（含 0 会话的空组），组名用 registry title
   const ga = groups.find((g) => g.workspaceId === 'ws-real-1')
   assert.equal(ga.name, '改过名的工作区')
-  // 组顺序：registry 下标；未分组永远最后（客户端「手动排序」按它排组）
+  // 组顺序按 registry 下标；未分组永远最后（客户端「手动排序」按它排组）
   assert.equal(ga.order, 0)
   assert.deepEqual(ga.sessions.map((s) => s.rawId), ['s2', 's1'])
   assert.equal(ga.sessions[0].pinned, true)

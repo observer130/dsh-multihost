@@ -3,7 +3,7 @@
  * 「换 cookie → 信封 → 分页 → baseline → 兼容探测」整条链路跑起来。
  *
  * 这些用例不起 dsh、不碰网络、不需要真实模型和 Chrome：
- * 目的就是替掉 ui-check 里那 3 分钟长链路，让升级 dsh 后的契约漂移先在这里红。
+ * 目的就是替代 ui-check 里那条 3 分钟长链路，让升级 dsh 后的契约漂移先在这里暴露。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -226,7 +226,7 @@ test('会话级普通路由：GET/POST 都带 cookie 转发，远端状态原样
       if (url.pathname !== '/api/changes.summary' && url.pathname !== '/api/changes.open') return false
       seen.push({ method: req.method, path: `${url.pathname}${url.search}`, cookie: String(req.headers.cookie ?? '') })
       if (req.method === 'POST') {
-        // 0.3.0 changes.open 成功时是 204，没有正文。
+        // changes.open 成功时是 204，没有正文。
         res.writeHead(204, { 'x-dsh-open': 'unavailable' })
         res.end()
         return true
