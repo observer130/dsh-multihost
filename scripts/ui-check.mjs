@@ -343,13 +343,17 @@ try {
         '下拉里的添加工作区对话框',
         () =>
           page.evaluate((names) => {
-            const input = document.querySelector('.dshp-pathInput')
-            if (!input) return null
-            const text = document.body.innerText ?? ''
+            // 本机目录选择器在桌面/有显示环境里是 native 能力（没有 pathInput，
+            // 只有提示 + 「选择目录…」按钮），所以按对话框本身而不是输入框识别。
+            const dialog = [...document.querySelectorAll('[role="dialog"]')].find((node) =>
+              /选择工作区目录/.test(node.innerText ?? ''),
+            )
+            if (!dialog) return null
+            const text = dialog.innerText ?? ''
             return {
               local: text.includes('本机'),
               hosts: names.filter((name) => text.includes(name)),
-              hasInput: Boolean(input),
+              hasInput: Boolean(dialog.querySelector('.dshp-pathInput')),
             }
           }, hostNames),
         8000,
@@ -357,16 +361,25 @@ try {
       await sleep(500)
       await page.screenshot({ path: path.join(OUT, 'ui-0d-picker-add.png') })
       await page.evaluate(() => {
-        const input = document.querySelector('.dshp-pathInput')
-        const dialog = input?.closest('[role="dialog"]') ?? document.body
-        const cancel = [...dialog.querySelectorAll('button')].find(
+        const dialog = [...document.querySelectorAll('[role="dialog"]')].find((node) =>
+          /选择工作区目录/.test(node.innerText ?? ''),
+        )
+        const cancel = [...(dialog?.querySelectorAll('button') ?? [])].find(
           (node) => node.offsetParent !== null && (node.innerText ?? '').trim() === '取消',
         )
         cancel?.click()
       })
-      await until('下拉添加对话框关闭', () => page.evaluate(() => !document.querySelector('.dshp-pathInput')), 5000).catch(
-        () => false,
-      )
+      await until(
+        '下拉添加对话框关闭',
+        () =>
+          page.evaluate(
+            () =>
+              ![...document.querySelectorAll('[role="dialog"]')].some((node) =>
+                /选择工作区目录/.test(node.innerText ?? ''),
+              ),
+          ),
+        5000,
+      ).catch(() => false)
     }
   }
   first.pickerAdd = pickerAdd
@@ -649,13 +662,16 @@ try {
         '添加工作区对话框',
         () =>
           page.evaluate((names) => {
-            const input = document.querySelector('.dshp-pathInput')
-            if (!input) return null
-            const text = document.body.innerText ?? ''
+            // 同上：本机 native 模式没有输入框；切到远端后才有 pathInput。
+            const dialog = [...document.querySelectorAll('[role="dialog"]')].find((node) =>
+              /选择工作区目录/.test(node.innerText ?? ''),
+            )
+            if (!dialog) return null
+            const text = dialog.innerText ?? ''
             return {
               local: text.includes('本机'),
               hosts: names.filter((name) => text.includes(name)),
-              path: input.value,
+              path: dialog.querySelector('.dshp-pathInput')?.value ?? null,
             }
           }, hostNames),
         15000,
@@ -700,16 +716,25 @@ try {
       await page.screenshot({ path: path.join(OUT, 'ui-0b-add-workspace-remote.png') })
     }
     await page.evaluate(() => {
-      const input = document.querySelector('.dshp-pathInput')
-      const dialogScope = input?.closest('[role="dialog"]') ?? document.body
-      const cancel = [...dialogScope.querySelectorAll('button')].find(
+      const dialogScope = [...document.querySelectorAll('[role="dialog"]')].find((node) =>
+        /选择工作区目录/.test(node.innerText ?? ''),
+      )
+      const cancel = [...(dialogScope?.querySelectorAll('button') ?? [])].find(
         (node) => node.offsetParent !== null && (node.innerText ?? '').trim() === '取消',
       )
       cancel?.click()
     })
-    const closed = await until('目录对话框关闭', () => page.evaluate(() => !document.querySelector('.dshp-pathInput')), 10000).catch(
-      () => false,
-    )
+    const closed = await until(
+      '目录对话框关闭',
+      () =>
+        page.evaluate(
+          () =>
+            ![...document.querySelectorAll('[role="dialog"]')].some((node) =>
+              /选择工作区目录/.test(node.innerText ?? ''),
+            ),
+        ),
+      10000,
+    ).catch(() => false)
     if (!closed) problems.push('目录对话框点取消后没有关闭')
   }
 
