@@ -2,7 +2,7 @@
 
 ## 项目速览
 
-- **是什么**：一个 DeepSeek Harness（dsh）插件，**把多台主机的 dsh 聚合进本机前端**：在官方侧栏里列出本机与多台远端主机的工作区、会话，点开远端会话仍由官方中栏渲染，执行留在远端。公开说明以 README 为准；本地开发另有 `docs/意图.md`（冻结）和 `docs/架构.md`，均不入库，只对当前开发检出有效。
+- **是什么**：一个 DeepSeek Harness（dsh）插件，**把多台主机的 dsh 聚合进本机前端**：在官方侧栏里列出本机与多台远端主机的工作区、会话，点开远端会话仍由官方中栏渲染，执行留在远端。公开说明以 README 为准；开发文档见 `docs/`（需求基线、架构、插件规范、发布流程、远端终端）。
 - **技术栈**：纯 JavaScript ESM，**无构建步骤**，目标零第三方依赖。宿主半跑在 Node，客户端半是浏览器 `__ModuleLoader__` bundle。
 - **两半结构**：`lib/index.js` 宿主半（注册路由、探活、拉取远端快照、缓存）；`lib/client.js` 客户端半（投影进官方 store、合成 SessionBinding、`settings.section`）。两半之间只通过同源 HTTP/WS 通信。
 
@@ -22,7 +22,7 @@
 | 项 | 值 |
 | --- | --- |
 | 宿主 | DSH Desktop（插件也支持 `dsh web`）。实际版本用下文的 runtime `bin.js --version` 现查；兼容范围只在 `package.json` 的 `engines.dsh`（`>=0.3.0-0 <0.4.0-0`）声明。 |
-| 自带运行时 | `$DSH_APP/../runtime` — Node 24.22.3 / pnpm 11.28.5（`DSH_APP` 指向 DSH Desktop 的 `resources/app`） |
+| 自带运行时 | `$DSH_APP/../runtime`（Node 与 pnpm 随桌面版提供，具体版本现查；`DSH_APP` 指向 DSH Desktop 的 `resources/app`） |
 | profile | `~/.dsh/profiles/desktop`，**由 Electron 独占**，CLI 无法管理 |
 | 限制 | 不要从 agent shell 直接起 dsh 进程；部分环境会限制内存，自检用隔离实例的受控后台 job |
 
@@ -93,7 +93,7 @@ lib/peers.js     每 Host 的快照编排、调度与缓存
 lib/codes.js     错误码，前后端共用
 lib/client.js    客户端半：官方 store 投影 + 联邦写操作代理 + 远端会话 binding + settings.section
 test/            node:test 单测
-docs/            本地开发文档（`.gitignore` 排除，不入库；干净克隆没有）
+docs/            开发文档（需求基线、架构、插件规范、发布流程、远端终端），随仓库跟踪
 ```
 
 新增文件前先想归属；`lib/index.js` 只做装配，不堆业务。
@@ -102,12 +102,11 @@ docs/            本地开发文档（`.gitignore` 排除，不入库；干净�
 
 以下是会直接导致返工的部分（完整契约以本机安装的 `@deepseek-ai/*` 包为准）：
 
-1. `sidebar.workspaces` 是 **single** slot 且被官方独占，**不能往里追加行**。v8 及以前用
-   `priority: -1` 影子替换、自绘整棵树；v9 起改成**不注册该座位**，把远端数据投影进官方 store
-   （`workspaces.list.buildSnapshot` 追加组、`sessions.list.getSnapshot` 合并行），官方 UI 原样渲染。
-   ⚠️ 不要退回影子替换：自绘树会丢官方菜单/拖拽/未读/派生面板，且每次宿主升级都要返工。
-   影子替换下的一堆历史坑（子座位接不回来、`renderSlot` 注入失败）只留在本地 `docs/archive/`（不入库）。
-2. **0.2.3 起宿主给路由兜了第一层鉴权**：`ctx.webServer.register` / `registerUpgrade`
+1. `sidebar.workspaces` 是 **single** slot 且被官方独占，**不能往里追加行**。本项目不注册该座位，
+   把远端数据投影进官方 store（`workspaces.list.buildSnapshot` 追加组、
+   `sessions.list.getSnapshot` 合并行），官方 UI 原样渲染。
+   ⚠️ 不要退回自绘树：会丢官方菜单/拖拽/未读/派生面板，且每次宿主升级都要返工。
+2. **宿主给路由兜了第一层鉴权**：`ctx.webServer.register` / `registerUpgrade`
    默认 `auth:'required'`（Host/Origin 栅栏 403 + 浏览器 cookie 401/503），匿名路由须显式
    `auth:'anonymous'`（本项目只有 `/api/health`）。`engines.dsh` 已限定 0.3.0+，本项目所有
    数据路由/升级都显式写 `auth:'required'`；同源/回环 guard 仍然自己写，作为第二层防御。
@@ -118,7 +117,7 @@ docs/            本地开发文档（`.gitignore` 排除，不入库；干净�
    `react`、`react-dom`、`@deepseek-ai/dsh-client-ui-primitives` 是 baseline external，禁止打包进自己的 bundle。
 5. 宿主半依赖用静态 `export const inject = [...]`，不要手动等 service。
 6. 客户端半 patch `sessions.retain` / `retainScope` 前先核实本机
-   `@deepseek-ai/*` 客户端包里的实现：0.2.3 起 `retainScope` 是
+   `@deepseek-ai/*` 客户端包里的实现：`retainScope` 是
    `(id, source, facets, connected)` 四参，合成 `retention.info` 必须带
    `retainedFacets` / `connectionCount`，且只有 `source === 'mainView'` 才能抢主视图
    （右栏 `sidebarView` 的 retain 也会进 patch，抢主视图会引发引用风暴）。

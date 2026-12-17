@@ -28,23 +28,17 @@ test('engines.dsh 只接受 0.3.0 及以后', () => {
 
 /**
  * 文档引用同一个范围，避免又抄一份会随宿主升级过期的版本号。
- *
- * `docs/` 是本地文档目录（.gitignore 里），干净克隆不存在：存在才校验，
- * 不能因为打包/克隆时少一个未跟踪目录就让 `npm test` 变红。
  */
 test('文档引用同一个 dsh 范围', () => {
   for (const file of ['README.md', 'README.zh.md', 'AGENTS.md', 'docs/插件开发规范.md']) {
-    let text
-    try {
-      text = read(file)
-    } catch (error) {
-      if (file.startsWith('docs/') && error?.code === 'ENOENT') continue
-      throw error
-    }
+    const text = read(file)
     assert.ok(text.includes(range), `${file} 没有引用 engines.dsh 的 ${range}`)
   }
 })
 
-test('AGENTS.md 不链接未跟踪的 docs/', () => {
-  assert.doesNotMatch(read('AGENTS.md'), /\]\(docs\//, 'docs/ 是本地的，干净克隆不存在')
+test('docs/ 索引列出全部开发文档', () => {
+  const index = read('docs/README.md')
+  for (const file of ['意图.md', '架构.md', '插件开发规范.md', '发布流程.md', '远端终端.md']) {
+    assert.ok(index.includes(`](${file})`), `docs/README.md 缺少对 ${file} 的链接`)
+  }
 })
