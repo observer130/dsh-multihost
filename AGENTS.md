@@ -79,6 +79,7 @@ lib/catalog.js   远端模型目录读取与缓存（models/catalog，旧端点�
 lib/reading.js   远端 reading records：从 session/page 的 turn/end 推导已读/未读
 lib/remote.js    令牌换 cookie、RPC 信封、session/list、分页、错误分类
 lib/rpc.js       远端 RPC 白名单（/hosts/<id>/rpc 只放行这张表）
+lib/timeline.js  时间线写通道转发（/hosts/<id>/timeline → 远端 /timeline/edit|locale）
 lib/stream.js    Remote 流通道：workspace/follow 归档集、workspaceFiles/changes（SSE）、
                  双工 terminal/attach（send/close）、session/control 控制流、session/follow 历史流
 lib/bridge.js    只读 WS 桥公共实现：握手/guard/帧上限/ping-pong/关闭收尾
@@ -129,6 +130,13 @@ docs/            开发文档（需求基线、架构、插件规范、发布流
    `markDirty` + 同步 `flush()`，让官方派生缓存跟着重算。这是对官方内部形状（`_core.records`、
    `spec().scope`、`markDirty/flush`）的过渡依赖；形状变化时守卫降级，只影响远端会话的
    第三方 UI 隔离，不能阻断基础功能。上游若提供会话级可见性 API，改用它。
+8. 0.3.0 的实验性「时间线」插件（`@deepseek-ai/dsh-timeline`）读路径走 `session/control`
+   投影（key `timeline`）与 `session/page`，无需插件适配；写路径走 **Connection 命名通道**
+   `/timeline/<method>`（`connection.rpc.call('/timeline', 'edit'|'locale', payload, signal)`，
+   信封 `{type:'client-request', rpcId, method, payload}`，**payload 直接放、不是 payload.args**），
+   只挂在远端 Host 自己：不拦截时远端会话的编辑会打到本机 Host 并报 `session "…" not found`。
+   插件在客户端拦截 `edit`/`locale` 经 `/hosts/<id>/timeline` 转发（`lib/timeline.js`），
+   只放行这两个方法且 `edit` 必须带本机快照里的 `sessionId`（见插件规范 §13.27）。
 
 写任何 dsh API 之前，先在本机 `@deepseek-ai/*` 包的 `README.zh.md` 或 `lib/*.js` 里核实，别凭记忆。
 
@@ -235,3 +243,5 @@ node scripts/panel-check.mjs        # 派生面板：远端文档预览 + 自动
     没有后台写入、没有自动执行，端点白名单之外一律拒绝。
   - 后台任务终止：用户在任务列表里亲手点「终止」，经 `/hosts/<id>/rpc` 的 `job/kill` 放行；
     名册与输出（`job/list` / `job/follow`）是只读流，走 `lib/jobs.js`。
+  - 时间线编辑：用户在时间线面板亲手操作（任务勾选/暂停继续/标注/导入导出/删除/优先级），
+    经 `/hosts/<id>/timeline` 转发远端 `/timeline/edit`；`locale` 只同步浏览器语言。
