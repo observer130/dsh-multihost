@@ -137,6 +137,13 @@ docs/            开发文档（需求基线、架构、插件规范、发布流
    只挂在远端 Host 自己：不拦截时远端会话的编辑会打到本机 Host 并报 `session "…" not found`。
    插件在客户端拦截 `edit`/`locale` 经 `/hosts/<id>/timeline` 转发（`lib/timeline.js`），
    只放行这两个方法且 `edit` 必须带本机快照里的 `sessionId`（见插件规范 §13.27）。
+9. 远端 `$events`（0.3.0-rc.1 实测）：新的 answer 客户端连上时，远端网关会把所有
+   pending 的 waterfall 事件重投一遍；官方客户端在事件流代际结束时 abort 全部 active
+   控制器。插件浏览器侧 `openEvents`（`lib/client.js` 的 `startControlBridge`）因此按连接
+   代际处理：`ready` 拿到 `clientId` 前的 waterfall 不派发；同一代际内按
+   `hostId:eventId` 去重；事件流 `close` 时 abort 本代际仍未完成的 `dispatchWaterfall`。
+   否则匿名提问卡（rc.1 旧版 `ask_user_question` 请求没有 `wait`/`callId`）每次重连多一张、
+   旧卡永不回收，提交最新卡后 `PendingInteractionDomain` 回退显示旧卡（对话框不消失）。
 
 写任何 dsh API 之前，先在本机 `@deepseek-ai/*` 包的 `README.zh.md` 或 `lib/*.js` 里核实，别凭记忆。
 
