@@ -17,7 +17,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { OUT, chromePath, loadPuppeteer } from './check-env.mjs'
+import { OUT, chromePath, classifyConsoleErrors, loadPuppeteer } from './check-env.mjs'
 
 const puppeteer = loadPuppeteer()
 fs.mkdirSync(OUT, { recursive: true })
@@ -2363,8 +2363,7 @@ try {
   }
 
   // ---- 收尾 ----
-  const knownWarnings = consoleErrors.filter((text) => KNOWN_NOISE.some((pattern) => pattern.test(text)))
-  const realErrors = consoleErrors.filter((text) => !knownWarnings.includes(text))
+  const { realErrors, knownWarnings } = classifyConsoleErrors(consoleErrors, apiErrors, KNOWN_NOISE)
   const result = { base, mode: QUICK ? 'quick' : 'full', ...first, apiErrors, consoleErrors: realErrors, knownWarnings }
   fs.writeFileSync(path.join(OUT, 'ui-check.json'), JSON.stringify(result, null, 2))
   console.log(JSON.stringify(result, null, 2))
