@@ -205,6 +205,8 @@ node scripts/panel-check.mjs        # 派生面板：远端文档预览 + 自动
 - 产物默认在 `.tmp/`（`DSH_TEST_OUT` 可覆盖）：`ui-*.png`、`ui-check.json`；`panel-check` 另出
   `panel-check.json`、`panel-preview.png`。
 - 断言包含：工作区行 / 会话行数量、会话行缩进、远端标签、正文消息数、console error 必须为 0。
+  远端业务拒绝（`remoteCode` 非 `gateway/*`）被 `/hosts/<id>/rpc` 映射成 502 时，自检按
+  `apiErrors` 响应体认领并记入 `knownWarnings`，不算页面报错；其余 502 仍失败。
 - **改完必须自己看图**（Read 图片），确认视觉与原生一致，再决定下一步。
 - 宿主半改动要重启 `dev-server.sh`；客户端改动刷新页面即可（脚本每次新开页面）。
 - `dev-server.sh` 每次启动会把测试 profile 的 `node_modules/dsh-multihost` 软链重指到**当前工作树**；

@@ -13,7 +13,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { OUT, chromePath, loadPuppeteer } from './check-env.mjs'
+import { OUT, chromePath, classifyConsoleErrors, loadPuppeteer } from './check-env.mjs'
 
 const puppeteer = loadPuppeteer()
 fs.mkdirSync(OUT, { recursive: true })
@@ -40,10 +40,29 @@ try {
   const page = await browser.newPage()
   await page.setViewport({ width: 1440, height: 900 })
   const consoleErrors = []
+  // 与 ui-check 同口径：记录插件路由的失败响应体，供收尾时区分远端业务拒绝与真故障。
+  const apiErrors = []
   page.on('console', (message) => {
     if (message.type() === 'error' && !/Immer|status of 404/.test(message.text())) consoleErrors.push(message.text())
   })
   page.on('pageerror', (error) => consoleErrors.push(String(error)))
+  page.on('response', async (response) => {
+    const url = response.url()
+    if (!url.includes('/dsh-multihost/') || response.status() < 400) return
+    let body = ''
+    try {
+      body = (await response.text()).slice(0, 400)
+    } catch {
+      /* 忽略 */
+    }
+    let endpoint = ''
+    try {
+      endpoint = (response.request().postData() ?? '').match(/"endpoint":"([^"]+)"/)?.[1] ?? ''
+    } catch {
+      /* 忽略 */
+    }
+    apiErrors.push({ status: response.status(), url: url.replace(/^https?:\/\/[^/]+/, ''), endpoint, body })
+  })
 
   await page.goto(base, { waitUntil: 'networkidle2', timeout: 40000 })
   // 没有影子树（`.dshp-root` 是旧版影子树的类名），等官方工作区行出现即可
@@ -134,18 +153,12 @@ try {
       continue
     }
 
-    const consoleBefore = consoleErrors.length
     let readable = null
     for (const file of files) {
       if ((await statFile(entry, file)).ok) {
         readable = file
         break
       }
-    }
-    // stat 失败会在 console 里留下 `status of 502`：那是探针噪声，
-    // 只清掉窗口内新增的资源错误，不动真正的 UI 报错。
-    for (let index = consoleErrors.length - 1; index >= consoleBefore; index -= 1) {
-      if (/status of 502/.test(consoleErrors[index] ?? '')) consoleErrors.splice(index, 1)
     }
     if (!readable) {
       tried.push({ title: entry.title, candidates: files, reason: '引用的文件在远端都读不到' })
@@ -402,8 +415,11 @@ try {
     }
   }
 
-  result.consoleErrors = consoleErrors
-  if (consoleErrors.length) problems.push(`页面报错 ${consoleErrors.length} 条`)
+  const { realErrors, knownWarnings } = classifyConsoleErrors(consoleErrors, apiErrors)
+  result.consoleErrors = realErrors
+  result.knownWarnings = knownWarnings
+  result.apiErrors = apiErrors
+  if (realErrors.length) problems.push(`页面报错 ${realErrors.length} 条`)
   result.problems = problems
   fs.writeFileSync(path.join(OUT, 'panel-check.json'), JSON.stringify(result, null, 2))
   console.log(JSON.stringify(result, null, 2))
