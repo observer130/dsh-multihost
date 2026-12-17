@@ -25,6 +25,7 @@ test('白名单放行已知端点', () => {
     'session/attachment', // 只读：远端消息里的图片按 attachmentId 取字节
     'workspace/rename',
     'workspace/delete',
+    'workspace/archiveAllSessions', // 工作区菜单「归档所有会话」（用户亲手点）
     'workspace/archiveSession',
     'workspace/pinSession',
     'directoryPicker/list',

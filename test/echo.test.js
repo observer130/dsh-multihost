@@ -118,6 +118,39 @@ test('工作区改名优先用远端返回的 title', () => {
   assert.equal(wsOf(next, 'ws-a').name, '返回的')
 })
 
+test('归档所有会话：只改本次新归档的 id，并清掉置顶', () => {
+  // 远端返回 archivedSessionIds（工作区当前全部已归档）与 newlyArchivedSessionIds
+  // （本次新归档）。回写只认后者：别的会话、别的组不动。
+  const next = apply(
+    'workspace/archiveAllSessions',
+    { request: { workspaceId: 'ws-a' } },
+    { archivedSessionIds: ['s1', 's2', 's3'], newlyArchivedSessionIds: ['s1', 's2'] },
+  )
+  assert.ok(next, '应产生变更')
+  assert.equal(row(next, 's1').archived, true)
+  assert.equal(row(next, 's2').archived, true)
+  assert.equal(row(next, 's2').pinned, false, '归档要清置顶')
+  // s3 属于另一工作区、s4 原本已归档：都不在本次新归档 id 里，保持不变
+  assert.equal(row(next, 's3').archived, false)
+  assert.equal(row(next, 's4').archived, true)
+
+  // 空结果、未知 id 或已回写过的同一批 id：都不产生新快照
+  assert.equal(apply('workspace/archiveAllSessions', { request: { workspaceId: 'ws-a' } }, {}), null)
+  assert.equal(
+    apply('workspace/archiveAllSessions', { request: { workspaceId: 'ws-a' } }, { newlyArchivedSessionIds: ['nope'] }),
+    null,
+  )
+  const again = applyEchoToWorkspaces({
+    hostId: HOST,
+    workspaces: next,
+    endpoint: 'workspace/archiveAllSessions',
+    args: { request: { workspaceId: 'ws-a' } },
+    value: { newlyArchivedSessionIds: ['s1', 's2'] },
+    now: NOW,
+  })
+  assert.equal(again, null, '幂等：再次回写不应改动快照')
+})
+
 test('删工作区：整组移除', () => {
   const next = apply('workspace/delete', { request: { workspaceId: 'ws-a' } })
   assert.equal(wsOf(next, 'ws-a'), undefined)
@@ -180,6 +213,7 @@ test('无侧栏影响 / 未命中的调用返回 null（不产生无谓快照重
 test('白名单里的每个端点都要有明确归属（回写 or 已知无需回写）', () => {
   // 新增端点时这条会失败，提醒回来决定「要不要立刻反映到侧栏」
   const handled = new Set([
+    'workspace/archiveAllSessions',
     'workspace/archiveSession',
     'workspace/unarchiveSession',
     'workspace/pinSession',
