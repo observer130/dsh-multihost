@@ -61,7 +61,7 @@ test('changes.open 的 204 不回正文也不带 content-length', () => {
 })
 
 test('客户端直接透传 Response 的契约：状态被镜像，204/304 无正文', () => {
-  // 客户端半不再重建 Response（重建会在 204/205/304 抛 TypeError），
+  // 客户端半直接透传 Response：重建会在 204/205/304 抛 TypeError；
   // 它依赖这里保证「宿主回给浏览器的 status 就是远端 status」。
   for (const status of [200, 204, 304, 404, 409]) {
     const res = fakeRes()

@@ -3,8 +3,8 @@
  *
  * 官方 `ClientSessions.projectList()` 会写入 `phase` 与
  * `projectionsBySession`；包装层如果以旧 `real` 为基底，这两项会被旧值覆盖，
- * 本地会话的子代理/计划/todo 投影就永远停在旧值。这里锁住“以 next 为基底、
- * 只剥合成行”的行为。
+ * 本地会话的子代理/计划/todo 投影就永远停在旧值。这里锁住「以 next 为基底、
+ * 只剥合成行」的行为。
  */
 import assert from 'node:assert/strict'
 import test from 'node:test'

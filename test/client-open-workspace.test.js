@@ -1,5 +1,5 @@
 /**
- * 远端“新建会话”应复用同工作区的 blank，而不是每次新建一个空会话。
+ * 远端「新建会话」应复用同工作区的 blank，而不是每次新建一个空会话。
  * 归档的 blank 不能复用；非 blank 也不行。
  */
 import assert from 'node:assert/strict'

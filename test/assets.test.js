@@ -21,7 +21,7 @@ test('摘要、对比与「打开文件」的 pathname+search 原样放行', () 
   const diff = readAssetTarget('/api/changes.diff?sessionId=session-abc&seq=12&index=0')
   assert.deepEqual(diff, { ok: true, value: '/api/changes.diff?sessionId=session-abc&seq=12&index=0' })
 
-  // 0.3.0：打开动作（POST 由宿主路由层按 method 转发，白名单只校验路径）。
+  // 打开动作（POST 由宿主路由层按 method 转发，白名单只校验路径）。
   const open = readAssetTarget('/api/changes.open?sessionId=session-abc&seq=12&index=0')
   assert.deepEqual(open, { ok: true, value: '/api/changes.open?sessionId=session-abc&seq=12&index=0' })
 })

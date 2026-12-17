@@ -70,7 +70,7 @@ test('tracker 首次只建基线，结束后读一次并生成记录', async () 
     manualUnread: false,
   })
 
-  // 同一版 updatedAt 再观察不会重复读历史。
+  // updatedAt 不变时，再观察不会重复读历史。
   tracker.observe(host, [{ sessionId: 's1', running: false, updatedAt: 20, blank: false }])
   await tick()
   assert.equal(calls.length, 1)

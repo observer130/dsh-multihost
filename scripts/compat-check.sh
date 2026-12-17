@@ -3,15 +3,15 @@
 #
 #   DSH_APP=/path/to/resources/app bash scripts/compat-check.sh
 #
-# 检查本插件依赖的「宿主契约」是否还在：
+# 检查当前实现依赖的宿主契约是否还在：
 #   1. lib/rpc.js 白名单里的每个端点
-#   2. session/page 的分页参数（beforeSeq / turnWindow / maxMessages）
-#   3. sidebarRight.openResource（文件引用拦截）
-#   4. ctx.remote.session 的 modelCatalog / selectModel（模型座路由）
-#   5. sidebar.workspaces 的 directoryFlow 子座位（「添加工作区」）
+#   2. session/page 的分页参数（beforeSeq / turnWindow / maxMessages / throughSeq）
+#   3. sidebarRight.openResource（旧接口观测；当前实现已不依赖）
+#   4. model-selection 的 modelCatalog / selectModel 路由
+#   5. sidebar.workspaces.directoryFlow 子座位（「添加工作区」）
+#   6. registerUpgrade 与 terminal/attach、terminal/retain（远端终端）
 #
-# 退出码：0 全通过；1 有缺失（会列出具体项）
-# 这是待办 T14「版本兼容护栏」的落地：升级宿主后先跑它，再跑 ui-check。
+# 退出码：0 全通过；1 有缺失（会列出具体项）。升级宿主后先跑它，再跑 ui-check。
 
 set -eu
 
@@ -85,7 +85,7 @@ for key in ("beforeSeq", "turnWindow", "maxMessages", "throughSeq"):
         problems.append(f"session/page 缺少参数 {key}（远端历史分页会退化）")
 print("  · session/page 分页参数：检查完毕")
 
-# ---- 3. sidebarRight.openResource ----
+# ---- 3. sidebarRight.openResource（旧接口观测） ----
 right_src = package_client("dsh-client-ui-sidebar-right")
 if "openResource(address" not in right_src:
     problems.append("sidebarRight.openResource 不存在（远端文件引用拦截会失效）")

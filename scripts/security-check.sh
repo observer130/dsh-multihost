@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# dsh-multihost 安全验收（P0-5 / T1-4）
+# dsh-multihost 安全验收
 #
 # 只做负向断言，不写任何数据。用法：
 #   scripts/security-check.sh                        # 自动找本机端口（仅匿名断言）
@@ -67,8 +67,8 @@ case "$health" in
   *) bad "health 异常：${health:0:120}" ;;
 esac
 
-# 判定宿主的认证面：0.2.3+ 的 required 会先回 401/503；OPEN 分支只保留给
-# 强制加载/诊断场景（engines.dsh 已排除 ≤0.2.2）。
+# 判定宿主的认证面：默认 required 会先回 401/503；OPEN 分支只用于开发诊断
+# （engines.dsh 已排除 ≤0.2.2）。
 OPEN=0
 AUTHED=0
 state_code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$BASE/dsh-multihost/api/state" || true)

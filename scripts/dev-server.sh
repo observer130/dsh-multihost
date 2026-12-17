@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # 起一个隔离 profile 的 dsh web 实例，专供 scripts/ui-check.mjs 自检。
 #
-#   DSH_APP=/path/to/resources/app scripts/dev-server.sh > .tmp/pb-web.log 2>&1 &
+#   DSH_APP=/path/to/resources/app DSH_HOME="$PWD/.tmp/dsh-home" DSH_TEST_PORT=3103 \
+#     scripts/dev-server.sh
 #
-# 首次会自动把 ~/.dsh/profiles/desktop 复制成 ~/.dsh/profiles/pb-test。
+# 用受控后台 job 运行，不要用 shell 的 `&`。
+# 首次会从 $DSH_HOME/profiles/desktop 复制出 $DSH_HOME/profiles/pb-test
+# （$DSH_HOME 默认 ~/.dsh，DSH_TEST_PROFILE 可改 profile 名）。
 # 端口默认 3100，可用 DSH_TEST_PORT 覆盖。
 # DSH_APP 指向桌面版 resources/app 时自动推导 node 与 dsh CLI；
 # 也可用 DSH_TEST_NODE / DSH_TEST_DSH_BIN 显式覆盖。
@@ -53,8 +56,8 @@ if [ ! -d "$HOME_DIR/profiles/$PROFILE" ]; then
   cp -r "$HOME_DIR/profiles/desktop" "$HOME_DIR/profiles/$PROFILE"
 fi
 
-# profile 按包名索引插件：旧名要迁到新名，依赖里的 link: 也要钉到当前检出目录，
-# 否则新名字的插件根本不会被加载，自检会变成验一个不存在的插件。
+# profile 按包名索引插件：旧包名 dsh-peerbar 要迁到 dsh-multihost，依赖里的 link:
+# 也要指向当前检出目录，否则新包名的插件不会被加载，自检实际验证的是空壳。
 PROFILE_PKG="$HOME_DIR/profiles/$PROFILE/package.json"
 if [ -f "$PROFILE_PKG" ] && ! grep -qF "\"dsh-multihost\": \"link:$ROOT\"" "$PROFILE_PKG"; then
   echo "把测试 profile 的插件依赖重指到 $ROOT" >&2
@@ -76,9 +79,8 @@ if [ -f "$PROFILE_PKG" ] && ! grep -qF "\"dsh-multihost\": \"link:$ROOT\"" "$PRO
   ' "$PROFILE_PKG" "link:$ROOT"
 fi
 
-# 复制过来的 profile 里，dsh-multihost 是指向别处 checkout 的软链（比如旧检出目录）。
-# 不重指就会「自检绿了但验的不是本次改动」，
-# 所以每次启动都把它钉到当前工作树。
+# 复制过来的 profile 里，dsh-multihost 可能仍指向别处的检出目录。
+# 不重指的话，即使自检通过，验证的也不是本次改动，所以每次启动都钉到当前工作树。
 LINK="$HOME_DIR/profiles/$PROFILE/node_modules/dsh-multihost"
 OLD_LINK="$HOME_DIR/profiles/$PROFILE/node_modules/dsh-peerbar"
 [ -L "$OLD_LINK" ] && rm -f "$OLD_LINK"

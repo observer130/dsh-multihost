@@ -2,7 +2,7 @@
 
 ## 项目速览
 
-- **是什么**：一个 DeepSeek Harness（dsh）插件，**聚合多个 dsh 前端**：在官方侧栏那一列里列出本机 + 多台远端主机的工作区与会话，点远端会话由官方中栏渲染、执行留在远端。公开说明以 README 为准；本地开发另有 `docs/意图.md`（冻结）和 `docs/架构.md`，均不入库，只对当前开发检出有效。
+- **是什么**：一个 DeepSeek Harness（dsh）插件，**把多台主机的 dsh 聚合进本机前端**：在官方侧栏里列出本机与多台远端主机的工作区、会话，点开远端会话仍由官方中栏渲染，执行留在远端。公开说明以 README 为准；本地开发另有 `docs/意图.md`（冻结）和 `docs/架构.md`，均不入库，只对当前开发检出有效。
 - **技术栈**：纯 JavaScript ESM，**无构建步骤**，目标零第三方依赖。宿主半跑在 Node，客户端半是浏览器 `__ModuleLoader__` bundle。
 - **两半结构**：`lib/index.js` 宿主半（注册路由、探活、拉取远端快照、缓存）；`lib/client.js` 客户端半（投影进官方 store、合成 SessionBinding、`settings.section`）。两半之间只通过同源 HTTP/WS 通信。
 
@@ -12,7 +12,7 @@
 
 - **UI 全是官方的**：不注册 `sidebar.workspaces`、不自绘树、不重写中栏。远端数据投影进官方 store（`workspaces.list` / `sessions.list`），官方组件自己渲染。
 - **本机数据不另拉一份**：本机行来自官方 store 本身，远端行只在读路径合并，避免同一会话两行。
-- **浏览器不直连远端**。所有跨机请求由宿主半发起（远端 cookie 是 host-only + `SameSite=Strict`，浏览器跨 origin 拿不到）。
+- **浏览器不直连远端**。跨机数据请求都由宿主半发起（远端 cookie 是 host-only + `SameSite=Strict`，浏览器跨 origin 拿不到）；唯一例外是「在浏览器中打开」：宿主半拼好带令牌的远端 URL 交给本机浏览器，令牌不出现在 API 响应里。
 - **远端只提供数据，不提供 UI**。不加载远端插件 bundle，不把远端 slot 接进来。
 - **虚拟 ID 才是主键**：`multihost:<hostId>:<kind>:<rawId>`。裸 `workspaceId`/`sessionId` 在不同 Host 间会撞。
 - **各 Host 独立并发与退避**。单台失败不得让 `/state` 整体失败，也不得影响其他 Host。
@@ -21,13 +21,13 @@
 
 | 项 | 值 |
 | --- | --- |
-| 宿主 | DSH Desktop。实际版本用下文的 runtime `bin.js --version` 现查；兼容范围只在 `package.json` 的 `engines.dsh`（`>=0.3.0-0 <0.4.0-0`）声明。 |
+| 宿主 | DSH Desktop（插件也支持 `dsh web`）。实际版本用下文的 runtime `bin.js --version` 现查；兼容范围只在 `package.json` 的 `engines.dsh`（`>=0.3.0-0 <0.4.0-0`）声明。 |
 | 自带运行时 | `$DSH_APP/../runtime` — Node 24.22.3 / pnpm 11.28.5（`DSH_APP` 指向 DSH Desktop 的 `resources/app`） |
 | profile | `~/.dsh/profiles/desktop`，**由 Electron 独占**，CLI 无法管理 |
-| 限制 | agent shell 有 `ulimit -v 4GB`，不要从里面直接起 dsh 进程 |
+| 限制 | 不要从 agent shell 直接起 dsh 进程；部分环境会限制内存，自检用隔离实例的受控后台 job |
 
 兼容性只有 `engines.dsh` 一处声明：文档不记宿主的具体版本号，常规升级（含 `-rc`）不产生文档改动，
-宿主版本现查即可。只有出现不兼容时才动这个范围，并同步引用它的那几处（README、本文件）。
+宿主版本现查即可。只有出现不兼容时才调整这个范围，并同步更新 README 与本文件的引用。
 
 ## 命令
 
@@ -53,28 +53,29 @@ $RT/bin/node "$DSH_APP/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js" \
 curl -i "http://127.0.0.1:<port>/dsh-multihost/api/state"
 curl -i -X POST -H 'Origin: http://evil' "http://127.0.0.1:<port>/dsh-multihost/api/hosts"   # 期望 403
 
-# 单测（纯函数：守卫 / 身份 / 信封 / 退避，不起 dsh）
+# 单测（node:test；不起真实 dsh，含模块导入冒烟、守卫、客户端与路由）
 node --test test/*.test.js
 
 # 安全验收（打真实实例；不传参数会自动找端口）。
 scripts/security-check.sh 'http://127.0.0.1:<port>/?token=<token>'
 
-# 打包（本机无 pnpm）
+# 打包
 npm pack
 ```
 
-`npm pack` 出的 tgz 可直接在桌面版插件页安装。
+`npm pack` 生成的 tgz 可直接在 DSH Desktop 插件页安装。
 
 ## 目录
 
 ```
 lib/index.js     宿主半入口：config 校验、路由装配、生命周期
 lib/config.js    注册表与缓存读写（0600、原子替换）
-lib/guard.js     回环 + 同源栅栏（P0-5 的地基）
+lib/guard.js     回环 + 同源栅栏（回环地址、Host、Origin、Sec-Fetch-Site、自定义头）
 lib/identity.js  origin 归一化、hostId、虚拟 ID、远端 id 清洗、cwd → 工作区
 lib/assets.js    远端会话级路由白名单（交付物卡片的 changes.summary / changes.diff / changes.open）
 lib/events.js    $events 转发桥（审批/提问的 waterfall；emit 帧不转发）
-lib/open.js      远端 cwd → VS Code Remote-SSH URI 的打开器（路径白名单）
+lib/open.js      本机打开器：远端 cwd → VS Code Remote-SSH URI（路径白名单）、远端 Web 地址 → 系统浏览器
+lib/catalog.js   远端模型目录读取与缓存（models/catalog，旧端点回退）
 lib/reading.js   远端 reading records：从 session/page 的 turn/end 推导已读/未读
 lib/remote.js    令牌换 cookie、RPC 信封、session/list、分页、错误分类
 lib/rpc.js       远端 RPC 白名单（/hosts/<id>/rpc 只放行这张表）
@@ -113,7 +114,8 @@ docs/            本地开发文档（`.gitignore` 排除，不入库；干净�
 3. `/api` 不是 REST：`POST /api/<namespace>/<method>` + `{ args }`，流式走 WS `/api/remote.mux`。
    插件自己的双工通道用 `ctx.webServer.registerUpgrade`（已核实，证据见本机 `@deepseek-ai/dsh` 包的 `lib/*.js`）；
    反向方向本插件是 WS 服务端，服务端帧**不得加掩码**。
-4. 客户端半必须是 `window.__ModuleLoader__.load({ id, factory(require) })`，**不能出现 `import`/`export`**；`react`、`react-dom`、`@deepseek-ai/dsh-client-ui-primitives` 是 baseline external，禁止打包进自己的 bundle。
+4. 客户端半必须是 `window.__ModuleLoader__.load({ id, factory(require) })`，**不能出现 `import`/`export`**；
+   `react`、`react-dom`、`@deepseek-ai/dsh-client-ui-primitives` 是 baseline external，禁止打包进自己的 bundle。
 5. 宿主半依赖用静态 `export const inject = [...]`，不要手动等 service。
 6. 客户端半 patch `sessions.retain` / `retainScope` 前先核实本机
    `@deepseek-ai/*` 客户端包里的实现：0.2.3 起 `retainScope` 是
@@ -159,7 +161,7 @@ export function apply(ctx) {
 
 - 主题一行：`type(scope): 一句话说清改了什么`，不超过 50 字，写结果，不写现象和排查过程。
 - 正文只在「为什么」不明显时写，最多 3 行。
-- **不写**：绝对路径（`/home/...`）、主机名、令牌、会话 id；测试命令与通过条数；文件清单；复现步骤。
+- **不写**：绝对路径、主机名、令牌、会话 id；测试命令与通过条数；文件清单；复现步骤。
 - 示例：`fix(picker): 按输入框路径登记工作区`、`feat(federation): 子代理目录接入原生面板`。
 
 ## 发布
@@ -176,13 +178,13 @@ export function apply(ctx) {
 # 1) 用可写的隔离 DSH_HOME 启动 web 实例；不要写 ~/.dsh（当前 sandbox 会 EROFS）。
 #    用受控后台 job 运行，不要用 shell `&`（命令结束会被回收）。
 #    DSH_APP 指向 DSH Desktop 的 resources/app；脚本会自动推导 node 与 dsh CLI。
-#    首次：mkdir -p "$DSH_HOME/profiles" && cp -r ~/.dsh/profiles/desktop "$DSH_HOME/profiles/pb-test"
+#    首次会自动从 $DSH_HOME/profiles/desktop 复制出 pb-test（DSH_TEST_PROFILE 可改 profile 名）。
 DSH_APP="${DSH_APP:?先设置 DSH_APP 指向 resources/app}" \
   DSH_HOME="$PWD/.tmp/dsh-home" DSH_TEST_PORT=3103 scripts/dev-server.sh
 
 # 2) 自动验收：登录 → 截图侧栏 → 展开远端组 → 点开会话 → 再截图 → 断言
 node scripts/ui-check.mjs --quick   # 日常：不建会话、不发消息、不调真模型（约 40s）
-node scripts/ui-check.mjs           # 发布前全量：远端新建会话 + 真模型回复 + 计划预览（≤180s）
+node scripts/ui-check.mjs           # 发布前全量：远端新建会话 + 真模型回复 + 终端/工作区/计划预览等（≤180s）
 node scripts/panel-check.mjs        # 派生面板：远端文档预览 + 自动化任务页 + 官方会话面板分栏
                                     # + 子代理目录（标题/用量/耗时、点开子会话）
 ```
@@ -201,8 +203,8 @@ node scripts/panel-check.mjs        # 派生面板：远端文档预览 + 自动
 - 测试 profile 若与本机运行中的 GUI 争端口，移除会抢端口的 bundle（例如 `billion-context`），
   不要停用户正在用的实例。
 
-- 产物默认在 `.tmp/`（`DSH_TEST_OUT` 可覆盖）：`ui-1-sidebar.png`、`ui-2-remote-expanded.png`、
-  `ui-3-remote-session.png`、`ui-check.json`。
+- 产物默认在 `.tmp/`（`DSH_TEST_OUT` 可覆盖）：`ui-*.png`、`ui-check.json`；`panel-check` 另出
+  `panel-check.json`、`panel-preview.png`。
 - 断言包含：工作区行 / 会话行数量、会话行缩进、远端标签、正文消息数、console error 必须为 0。
 - **改完必须自己看图**（Read 图片），确认视觉与原生一致，再决定下一步。
 - 宿主半改动要重启 `dev-server.sh`；客户端改动刷新页面即可（脚本每次新开页面）。
@@ -229,6 +231,6 @@ node scripts/panel-check.mjs        # 派生面板：远端文档预览 + 自动
 - 做白名单外的转发、任意 WS 帧转发。
 - 任何跨机写操作——**只有用户显式触发时例外**：
   - 终端：亲手打开右侧栏终端标签，经 `lib/terminal.js` 代理 `terminal/attach|retain`。
-  没有后台写入、没有自动执行，端点白名单之外一律拒绝。
+    没有后台写入、没有自动执行，端点白名单之外一律拒绝。
   - 后台任务终止：用户在任务列表里亲手点「终止」，经 `/hosts/<id>/rpc` 的 `job/kill` 放行；
     名册与输出（`job/list` / `job/follow`）是只读流，走 `lib/jobs.js`。

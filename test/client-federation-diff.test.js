@@ -1,8 +1,8 @@
 /**
  * 联邦投影的变更检测。
  *
- * 置顶/归档是集合状态：只比较长度会漏掉“先置顶 A、再置顶 B”或
- * “归档 A 同时取消归档 B”这类等长变化；长度相同但成员变了也必须 notify。
+ * 置顶/归档是集合状态：只比较长度会漏掉「先置顶 A、再置顶 B」或
+ * 「归档 A 同时取消归档 B」这类等长变化；长度相同但成员变了也必须 notify。
  */
 import assert from 'node:assert/strict'
 import test from 'node:test'

@@ -1,8 +1,9 @@
 /**
  * 远端写操作的本地回写映射（`peers.applyEchoToWorkspaces`）。
  *
- * 与 `lib/rpc.js` 的白名单一一对应：验收反馈「操作要等 5s」，根因是 `/state`
- * 来自 5s 一轮的探活快照。这里逐端点锁住映射，避免新增端点时又漏一条。
+ * 与 `lib/rpc.js` 的白名单一一对应：远端写操作要立刻反映到侧栏，不能等每 5s
+ * 一轮的 `/state` 探活快照，所以需要在本地回写映射。这里逐端点锁住映射，
+ * 避免新增端点时漏掉。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -203,7 +204,7 @@ test('白名单里的每个端点都要有明确归属（回写 or 已知无需�
     // 团队协作开关只改该会话的 Team 模式，状态经 session/control 投影回来，
     // 侧栏工作区快照没有任何要回写的字段。
     'agentTeams/setEnabled',
-    // 0.2.3 会话级新能力：状态活在 composer / 卡片 / 子代理菜单 / 反馈弹窗，
+    // 会话级能力：状态活在 composer / 卡片 / 子代理菜单 / 反馈弹窗，
     // 不进侧栏工作区快照。
     'goals/get',
     'goals/edit',
@@ -243,7 +244,7 @@ test('白名单里的每个端点都要有明确归属（回写 or 已知无需�
     'terminal/create',
     'terminal/rename',
     'terminal/close',
-    // 0.3.0 的「收回终端」：只在右侧栏终端标签上操作，不进侧栏快照。
+    // 「收回终端」：只在右侧栏终端标签上操作，不进侧栏快照。
     'terminal/handBack',
     // 用户提问：答案是会话内容，由 $events / 轮询反映，不进侧栏快照。
     'userQuestions/answer',

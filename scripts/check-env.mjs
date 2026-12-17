@@ -7,7 +7,7 @@ const require = createRequire(import.meta.url)
 export const ROOT = path.resolve(import.meta.dirname, '..')
 export const OUT = process.env.DSH_TEST_OUT ?? path.join(ROOT, '.tmp')
 
-/** 读取 puppeteer-core：默认走常规解析，可用 DSH_TEST_PUPPETEER 指定包目录。 */
+/** 读取 puppeteer-core：默认按包名加载，可用 DSH_TEST_PUPPETEER 指定包目录。 */
 export function loadPuppeteer() {
   const spec = process.env.DSH_TEST_PUPPETEER ?? 'puppeteer-core'
   try {
@@ -19,7 +19,7 @@ export function loadPuppeteer() {
   }
 }
 
-/** 找 Chrome/Chromium：优先 DSH_TEST_CHROME，其次在 PATH 里找常见命令。 */
+/** 找 Chrome/Chromium：优先用 DSH_TEST_CHROME，其次在 PATH 里找常见命令。 */
 export function chromePath() {
   const configured = process.env.DSH_TEST_CHROME
   if (configured) return configured
