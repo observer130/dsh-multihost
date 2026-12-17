@@ -92,6 +92,9 @@ export function sessionItem({ id = 's1', title = '会话', cwd = '/work/a', upda
  * @param {string} [options.pageType] `/` 的 content-type。
  * @param {number} [options.listStatus] `session/list` 的 HTTP 状态，默认 200。
  * @param {object} [options.listValue] 覆盖 `session/list` 的 value。
+ * @param {object} [options.archiveAllError] `workspace/archiveAllSessions` 返回的
+ *   `RemoteError` 形状 `{ code, message, details? }`。
+ * @param {string[]} [options.newlyArchivedSessionIds] 批量归档成功时的「本次新归档 id」。
  * @param {(ctx: object) => boolean|Promise<boolean>} [options.handle] 先于内置路由的钩子；返回 true 表示已处理。
  * @returns {Promise<object>} 服务器句柄。
  */
@@ -263,6 +266,23 @@ export async function createMockHost(options = {}) {
           return
         }
         sendJson(res, 200, { result: { ok: true, value: { models: [{ id: 'mock-model' }] } } })
+        return
+      }
+
+      if (endpoint === 'workspace/archiveAllSessions') {
+        if (options.archiveAllError) {
+          sendJson(res, 200, { result: { ok: false, error: options.archiveAllError } })
+          return
+        }
+        sendJson(res, 200, {
+          result: {
+            ok: true,
+            value: {
+              archivedSessionIds: options.archivedSessionIds ?? [],
+              newlyArchivedSessionIds: options.newlyArchivedSessionIds ?? [],
+            },
+          },
+        })
         return
       }
 
