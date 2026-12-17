@@ -794,10 +794,23 @@ try {
       markdown: document.querySelectorAll('[class*="markdown" i]').length,
       bodyLength: (document.body.innerText ?? '').length,
       body: (document.body.innerText ?? '').slice(-1500),
+      tabs: [...document.querySelectorAll('[role="tab"]')]
+        .filter((node) => node.offsetParent !== null)
+        .map((node) => (node.innerText ?? '').trim()),
+      thirdPartySurface: Boolean(document.querySelector('[data-bili-surface]')),
     }))
     first.openedBodyLength = opened.bodyLength
     first.openedBodyTail = opened.body.slice(-400)
+    first.remoteSessionTabs = opened.tabs
     if (!opened.composer) problems.push('远端会话打开后没有 composer')
+    // 远端主视图只还原 dsh 官方 UI：本机装的第三方插件（如 billion-context）
+    // 不能把自己的会话页签带进远端会话。
+    if (opened.tabs.includes('上下文')) {
+      problems.push('远端会话页签出现了本地第三方插件的「上下文」')
+    }
+    if (opened.thirdPartySurface) {
+      problems.push('远端会话被本地第三方插件标记成了插件页面（data-bili-surface）')
+    }
 
 
     // 标题栏的「xx 模式」：官方 AgentPresetLabel 读
@@ -945,10 +958,18 @@ try {
       return row.innerText.trim()
     }, before)
     await sleep(2500)
-    const localBody = await page.evaluate(() => (document.body.innerText ?? '').slice(0, 2000))
+    const localView = await page.evaluate(() => ({
+      body: (document.body.innerText ?? '').slice(0, 2000),
+      tabs: [...document.querySelectorAll('[role="tab"]')]
+        .filter((node) => node.offsetParent !== null)
+        .map((node) => (node.innerText ?? '').trim()),
+    }))
+    const localBody = localView.body
     first.localSessionOpened = localSessionOpened
     first.localBodyLength = localBody.length
+    first.localSessionTabs = localView.tabs
     if (localSessionOpened && localBody.length < 200) problems.push('打开本机会话后页面内容异常')
+    if (localView.tabs.includes('上下文')) first.localThirdPartyTabsVisible = true
   } else {
     problems.push('找不到本机工作区行')
   }

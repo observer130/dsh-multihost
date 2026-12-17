@@ -120,6 +120,14 @@ docs/            本地开发文档（`.gitignore` 排除，不入库；干净�
    `(id, source, facets, connected)` 四参，合成 `retention.info` 必须带
    `retainedFacets` / `connectionCount`，且只有 `source === 'mainView'` 才能抢主视图
    （右栏 `sidebarView` 的 retain 也会进 patch，抢主视图会引发引用风暴）。
+7. 会话作用域 slot（`scope: 'session'` / `'session-maybe'`）的条目本身不带会话筛选：
+   `conversation.view` 的页签是全局 `conversationViews` 快照，只随 `slots.subscribe('conversation.view')`
+   重算。因此第三方插件注册的会话页签会出现在远端会话里。dsh-multihost 在客户端读路径上
+   临时过滤：`slots._core.entries/entriesOfSlot` 对远端主视图只保留 `@deepseek-ai/*` 与
+   `dsh-multihost` 条目，并在 `uiSession.current` 切换远端态时对 session 作用域 slot
+   `markDirty` + 同步 `flush()`，让官方派生缓存跟着重算。这是对官方内部形状（`_core.records`、
+   `spec().scope`、`markDirty/flush`）的过渡依赖；形状变化时守卫降级，只影响远端会话的
+   第三方 UI 隔离，不能阻断基础功能。上游若提供会话级可见性 API，改用它。
 
 写任何 dsh API 之前，先在本机 `@deepseek-ai/*` 包的 `README.zh.md` 或 `lib/*.js` 里核实，别凭记忆。
 
