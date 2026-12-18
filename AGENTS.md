@@ -133,7 +133,7 @@ docs/            开发文档（需求基线、架构、插件规范、发布流
 6. 客户端半 patch `sessions.retain` / `retainScope` 前先核实本机
    `@deepseek-ai/*` 客户端包里的实现：`retainScope` 是
    `(id, source, facets, connected)` 四参，合成 `retention.info` 必须带
-   `retainedFacets` / `connectionCount`，且只有 `source === 'mainView'` 才能抢主视图
+   `retainedFacets` / `connectionCount`（无连接时读取为 `undefined`，不是数值 `0`），且只有 `source === 'mainView'` 才能抢主视图
    （右栏 `sidebarView` 的 retain 也会进 patch，抢主视图会引发引用风暴）。
 7. 会话作用域 slot（`scope: 'session'` / `'session-maybe'`）的条目本身不带会话筛选：
    `conversation.view` 的页签是全局 `conversationViews` 快照，只随 `slots.subscribe('conversation.view')`
