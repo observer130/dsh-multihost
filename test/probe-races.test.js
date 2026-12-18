@@ -53,7 +53,13 @@ test('旧探活不覆盖改名回显，停用后不再探活', async (t) => {
   assert.equal(peers.applyLocalEcho(id, 'session/rename', rename, {}), true)
   calls[1].resolve(success)
   assert.equal((await probe).hosts[0].workspaces[0].sessions[0].title, 'after')
+  let closed = 0
+  peers.trackStream(id, () => closed++)
+  peers.trackStream(id, () => closed++)()
   await peers.updateHost(id, { enabled: false, token: 'new' })
+  assert.equal(closed, 1)
+  assert.equal(peers.getEnabledHost(id), null)
+  assert.equal(peers.getHost(id).enabled, false)
   await peers.probeNow(id)
   assert.equal(calls.length, 2)
 })
