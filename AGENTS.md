@@ -109,7 +109,7 @@ docs/            开发文档（需求基线、架构、插件规范、发布流
    ⚠️ 不要退回自绘树：会丢官方菜单/拖拽/未读/派生面板，且每次宿主升级都要返工。
 2. **宿主给路由兜了第一层鉴权**：`ctx.webServer.register` / `registerUpgrade`
    默认 `auth:'required'`（Host/Origin 栅栏 403 + 浏览器 cookie 401/503），匿名路由须显式
-   `auth:'anonymous'`（本项目只有 `/api/health`）。`engines.dsh` 已限定 0.3.0+，本项目所有
+   `auth:'anonymous'`（本项目只有 `/dsh-multihost/api/health`）。`engines.dsh` 已限定 0.3.0+，本项目所有
    数据路由/升级都显式写 `auth:'required'`；同源/回环 guard 仍然自己写，作为第二层防御。
 3. `/api` 不是 REST：`POST /api/<namespace>/<method>` + `{ args }`，流式走 WS `/api/remote.mux`。
    插件自己的双工通道用 `ctx.webServer.registerUpgrade`（已核实，证据见本机 `@deepseek-ai/dsh` 包的 `lib/*.js`）；
@@ -131,7 +131,7 @@ docs/            开发文档（需求基线、架构、插件规范、发布流
    `spec().scope`、`markDirty/flush`）的过渡依赖；形状变化时守卫降级，只影响远端会话的
    第三方 UI 隔离，不能阻断基础功能。上游若提供会话级可见性 API，改用它。
 8. 0.3.0 的实验性「时间线」插件（`@deepseek-ai/dsh-timeline`）读路径走 `session/control`
-   投影（key `timeline`）与 `session/page`，无需插件适配；写路径走 **Connection 命名通道**
+   投影（key `timeline`），无需插件适配；写路径走 **Connection 命名通道**
    `/timeline/<method>`（`connection.rpc.call('/timeline', 'edit'|'locale', payload, signal)`，
    信封 `{type:'client-request', rpcId, method, payload}`，**payload 直接放、不是 payload.args**），
    只挂在远端 Host 自己：不拦截时远端会话的编辑会打到本机 Host 并报 `session "…" not found`。
@@ -155,7 +155,9 @@ docs/            开发文档（需求基线、架构、插件规范、发布流
 - 宿主半日志只用 `ctx.logger`，前缀 `[multihost]`；客户端半没有 `ctx.logger`，用 `console.info/warn/error`。两半都禁止 `console.log`。
 - 面向用户的文案走 `ctx.locale.register(ns, { zh, en })`，不把中文硬编码进渲染函数。
 - 错误码集中在 `lib/codes.js`，前后端共用；响应统一 `{ ok: false, code, message, hostId? }`。
-- 凡不同部署可能取不同值的，都做成 `Config` 字段（Schemastery schema，默认值写在 schema 里）。
+- 凡不同部署可能取不同值的，都做成 `Config` 字段；当前配置在 `lib/index.js` 的
+  `normalizeConfig(raw)` 里归一（默认值/范围写在那里），尚未接 Schemastery schema
+  （与官方约定有差距，待对齐；见 `docs/插件开发规范.md` §3.1）。
 
 示例（宿主半注册一条路由）：
 
@@ -166,6 +168,7 @@ export function apply(ctx) {
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: '/dsh-multihost/api/state',
+    auth: 'required',
     handler: (req, res) => handleState(ctx, req, res),
   }), 'multihost: state route')
 }

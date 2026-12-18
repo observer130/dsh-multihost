@@ -3,7 +3,7 @@
  *
  * 只实现插件真正调用的几层：
  *   GET  /                     → 带 dsh 标记的页面（probePage）
- *   GET  /connect?token=       → 303 + Set-Cookie（exchangeCookie）
+ *   GET  /connect?token=       → 302 + Set-Cookie（exchangeCookie）
  *   POST /api/<endpoint>       → 网关信封 `{ result: { ok, value } }`
  *   POST /timeline/<method>    → Connection 命名通道信封 `{ type, rpcId, method, payload }`
  *                                 → `{ type: 'server-response', rpcId, result }`
@@ -190,7 +190,7 @@ export async function createMockHost(options = {}) {
       serial += 1
       const value = `mock-${serial}`
       issued.add(value)
-      res.writeHead(303, {
+      res.writeHead(302, {
         location: '/',
         'set-cookie': `${cookieName}=${value}; Path=/; HttpOnly; SameSite=Strict`,
       })

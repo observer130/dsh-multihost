@@ -4,11 +4,11 @@
 #   DSH_APP=/path/to/resources/app bash scripts/compat-check.sh
 #
 # 检查当前实现依赖的宿主契约是否还在：
-#   1. lib/rpc.js 白名单里的每个端点
+#   1. lib/rpc.js 白名单里的每个端点（lib/catalog.js 声明的旧端点回退除外）
 #   2. session/page 的分页参数（beforeSeq / turnWindow / maxMessages / throughSeq）
-#   3. sidebarRight.openResource（旧接口观测；当前实现已不依赖）
-#   4. model-selection 的 modelCatalog / selectModel 路由
-#   5. sidebar.workspaces.directoryFlow 子座位（「添加工作区」）
+#   3. sidebarRight.openResource（仅观测；当前实现已不依赖，缺失不算失败）
+#   4. model-selection 的 remote.models.catalog / remote.session.selectModel 与宿主 models/catalog
+#   5. sidebar.workspaces.directoryFlow 子座位与 directory-picker-auto 注入（「添加工作区」）
 #   6. registerUpgrade 与 terminal/attach、terminal/retain（远端终端）
 #
 # 退出码：0 全通过；1 有缺失（会列出具体项）。升级宿主后先跑它，再跑 ui-check。
@@ -72,10 +72,15 @@ for path in glob.glob(os.path.join(pkgs, "*", "lib", "typert.host.js")):
 
 rpc_src = read(os.path.join(root, "lib", "rpc.js"))
 allow = re.findall(r"^  '([a-zA-Z]+/[a-zA-Z]+)',", rpc_src, re.M)
-missing_endpoints = [name for name in allow if name not in host_endpoints]
+catalog_src = read(os.path.join(root, "lib", "catalog.js"))
+legacy_endpoints = set(re.findall(r"LEGACY_[A-Z_]+_ENDPOINT\s*=\s*'([^']+)'", catalog_src))
+missing_endpoints = [name for name in allow if name not in host_endpoints and name not in legacy_endpoints]
+legacy_hits = [name for name in allow if name not in host_endpoints and name in legacy_endpoints]
 if missing_endpoints:
     problems.append(f"白名单端点已不存在：{', '.join(missing_endpoints)}")
-print(f"  · 白名单端点：{len(allow)} 个，缺 {len(missing_endpoints)} 个")
+if legacy_hits:
+    print(f"  · 旧端点回退（宿主已移除，仅异常路径兼容）：{', '.join(legacy_hits)}")
+print(f"  · 白名单端点：{len(allow)} 个，缺 {len(missing_endpoints)} 个，旧端点回退 {len(legacy_hits)} 个")
 
 # ---- 2. session/page 分页参数 ----
 page_src = package_host("dsh-api-session-controller")
@@ -85,25 +90,31 @@ for key in ("beforeSeq", "turnWindow", "maxMessages", "throughSeq"):
         problems.append(f"session/page 缺少参数 {key}（远端历史分页会退化）")
 print("  · session/page 分页参数：检查完毕")
 
-# ---- 3. sidebarRight.openResource（旧接口观测） ----
+# ---- 3. sidebarRight.openResource（仅观测；当前实现不依赖） ----
 right_src = package_client("dsh-client-ui-sidebar-right")
-if "openResource(address" not in right_src:
-    problems.append("sidebarRight.openResource 不存在（远端文件引用拦截会失效）")
-print("  · sidebarRight.openResource：检查完毕")
+has_open_resource = "openResource(address" in right_src
+print(
+    "  · sidebarRight.openResource："
+    + ("存在" if has_open_resource else "未发现")
+    + "（当前实现不依赖，仅作观测）"
+)
 
 # ---- 4. 模型座路由依赖 ----
 model_src = package_client("dsh-client-ui-model-selection")
-if "modelCatalog" not in model_src or "selectModel" not in model_src:
-    problems.append("model-selection 不再走 remote.session.modelCatalog/selectModel（模型座路由会失效）")
-print("  · 模型座路由（modelCatalog/selectModel）：检查完毕")
+if "remote.models.catalog" not in model_src or "remote.session.selectModel" not in model_src:
+    problems.append("model-selection 不再走 remote.models.catalog / remote.session.selectModel（模型座路由会失效）")
+settings_host = package_host("dsh-api-settings-controller")
+if "'models/catalog': {" not in settings_host:
+    problems.append("宿主 models/catalog 端点不存在（远端模型目录会失效）")
+print("  · 模型座（remote.models.catalog + remote.session.selectModel + models/catalog）：检查完毕")
 
 # ---- 5. 侧栏子座位 ----
 workspace_src = package_client("dsh-client-ui-workspace")
 if "sidebar.workspaces.directoryFlow" not in workspace_src:
     problems.append("sidebar.workspaces.directoryFlow 子座位不存在（「添加工作区」会消失）")
-picker_src = package_client("dsh-client-ui-directory-picker-browse")
+picker_src = package_client("dsh-host-directory-picker-auto")
 if "sidebar.workspaces.directoryFlow" not in picker_src:
-    problems.append("directory-picker-browse 不再注入 sidebar.workspaces.directoryFlow（注入链路变了）")
+    problems.append("dsh-host-directory-picker-auto 不再注入 sidebar.workspaces.directoryFlow（「添加工作区」注入链路变了）")
 print("  · sidebar.workspaces.directoryFlow：检查完毕")
 
 # ---- 6. 远端终端通道 ----
