@@ -59,12 +59,12 @@ fi
 # 统一成不带尾斜杠的 origin（带 `/?token=…` 传进来也能用）
 BASE="${BASE%/}"
 
-say "目标：$BASE"
+say '已选择验收目标（地址不回显）'
 
 health=$(curl -s -m 5 "$BASE/dsh-multihost/api/health" || true)
 case "$health" in
   *'"product":"dsh-multihost"'*) ok "health 返回 product（anonymous 路由）" ;;
-  *) bad "health 异常：${health:0:120}" ;;
+  *) bad 'health 异常（响应体不回显）' ;;
 esac
 
 # 判定宿主的认证面：0.3.0+ 默认 required 会先回 401/503；OPEN 分支仅保留作开发诊断
@@ -104,7 +104,7 @@ if [ "$OPEN" = "1" ] || [ "$AUTHED" = "1" ]; then
   state=$(curl -s -m 10 "${AC[@]}" "$BASE/dsh-multihost/api/state" || true)
   case "$state" in
     *'"ok":true'*) ok "state 可读" ;;
-    *) bad "state 异常：${state:0:120}" ;;
+    *) bad 'state 异常（响应体不回显）' ;;
   esac
 
   leak=0

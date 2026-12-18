@@ -17,6 +17,7 @@
  *       ui-12-schedule.png、ui-13-local-workspace.png、ui-check.json
  * 退出码：0 通过；1 有断言失败或页面报错
  */
+import { writeReport, sessionTarget, withTestSession } from './check-report.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { OUT, chromePath, classifyConsoleErrors, loadPuppeteer } from './check-env.mjs'
@@ -47,6 +48,7 @@ function readBase() {
 const problems = []
 const base = readBase()
 const QUICK = process.argv.includes('--quick')
+const first = { mode: QUICK ? 'quick' : 'full' }
 const cdpIndex = process.argv.indexOf('--cdp')
 const cdpUrl = cdpIndex !== -1 ? process.argv[cdpIndex + 1] : null
 const browser = cdpUrl
@@ -282,12 +284,12 @@ try {
     (row) => !isHostRow(row) && row.hostId && row.hostId !== 'local',
   )
   const remoteSessionsAtLoad = tree.sessions.filter((row) => row.hostId && row.hostId !== 'local')
-  const first = {
+  Object.assign(first, {
     hostNames,
     hostRows: hostRows.map((row) => row.text),
     workspaceRowsAtLoad: workspaceRowsAtLoad.map((row) => row.text),
     shadowRows: tree.shadowRows,
-  }
+  })
   await page.screenshot({ path: path.join(OUT, 'ui-1-sidebar.png') })
 
   // ---- 0c) 新会话工作区下拉：主机标签只做不可选标题，工作区缩进在其下 ----
@@ -1003,7 +1005,12 @@ try {
 
   // ---- 5) 全量：远端新建会话 + 发消息（证明写操作在远端） ----
   if (!QUICK && firstRemoteKey && !remoteCompatError) {
-    const beforeKeys = await page.evaluate(() => [...document.querySelectorAll('[data-row-key^="session:"]')].map((row) => row.getAttribute('data-row-key')))
+    // 只归档本次创建回执中的会话，不根据侧栏新增行猜测归属。
+    const hostId = /^workspace:multihost:([^:]+):ws:/.exec(firstRemoteKey)?.[1]
+    const receipt = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === `/dsh-multihost/api/hosts/${encodeURIComponent(hostId)}/rpc` &&
+      /"endpoint"\s*:\s*"session\/create"/.test(response.request().postData() ?? ''),
+    { timeout: 30000 }).then((response) => response.json()).catch(() => null)
     const made = await page.evaluate((key) => {
       const row = document.querySelector(`[data-row-key="${key}"]`)
       row?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
@@ -1015,187 +1022,166 @@ try {
     first.remoteCreateClicked = made
     if (!made) problems.push('远端组上没有「新建会话」按钮')
     if (made) {
-      // 新会话必须出现在**这个远端组**下（出现在本机组说明拿远端 cwd 建了本地会话）
-      const created = await until(
-        '远端新会话出现在该组下',
-        () =>
-          page.evaluate(
-            ([key, seen]) => {
-              const row = [...document.querySelectorAll('[data-row-key^="session:"]')].find(
-                (node) => !seen.includes(node.getAttribute('data-row-key')),
-              )
-              if (!row) return null
-              const group = row.closest('[data-row-key^="workspace:"]')
-              return {
-                key: row.getAttribute('data-row-key'),
-                text: row.innerText.replace(/\s+/g, ' ').trim(),
-                groupKey: group?.getAttribute('data-row-key') ?? null,
-              }
-            },
-            [firstRemoteKey, beforeKeys],
-          ).catch(() => null),
-        20000,
-      ).catch(() => false)
-      first.remoteCreated = created
-      if (!created) {
-        problems.push(
-          `在远端组新建会话后，组里没有出现新会话行（插件路由失败：${JSON.stringify(apiErrors.slice(-2))}）`,
-        )
+      const payload = await receipt
+      if (!payload?.ok || !payload.value?.sessionId) {
+        first.testSessionCleanup = { ok: false, reason: '没有创建回执，无法确认是否残留测试会话' }
+        throw new Error('没有收到成功的远端 session/create 回执')
       }
-      await page.screenshot({ path: path.join(OUT, 'ui-4-remote-new.png') })
+      const target = sessionTarget(firstRemoteKey, payload.value.sessionId)
+      await withTestSession(target, async () => {
+        const created = await until('远端新会话出现在该组下', () => page.evaluate(({ key }) => {
+          const row = [...document.querySelectorAll('[data-row-key^="session:"]')]
+            .find((node) => node.getAttribute('data-row-key') === key)
+          return row && { key, text: row.innerText.trim(), groupKey: row.closest('[data-row-key^="workspace:"]')?.getAttribute('data-row-key') }
+        }, target), 20000).catch(() => null)
+        first.remoteCreated = created
+        if (!created || (created.groupKey && created.groupKey !== firstRemoteKey)) {
+          problems.push('远端创建回执与目标组中的会话行不符')
+          return
+        }
+        await page.screenshot({ path: path.join(OUT, 'ui-4-remote-new.png') })
 
-      // 会话视图起来 + composer 可写。刚建的远端会话是空白会话：官方中栏
-      // 会停在起始页（hero），此时没有「轨迹」页签——这和本机新会话一致，
-      // 不能拿页签当唯一判据。
-      const viewReady = await until(
-        '新会话视图',
-        () =>
-          page.evaluate(() => {
-            const phase = document.querySelector('[data-phase]')?.getAttribute('data-phase')
-            return phase === 'hero' || /轨迹/.test(document.body.innerText ?? '')
-          }),
-        15000,
-      ).catch(() => false)
-      first.newSessionPhase = await page
-        .evaluate(() => document.querySelector('[data-phase]')?.getAttribute('data-phase') ?? null)
-        .catch(() => null)
-      if (!viewReady) problems.push('远端新会话没有在中栏打开（既没有起始页也没有会话页签）')
-
-      const box = await page.$('textarea, [contenteditable="true"]')
-      if (!box) {
-        problems.push('远端新会话没有 composer')
-      } else {
-        await box.click()
-        await page.keyboard.type('只回复两个字：收到')
-        await page.keyboard.press('Enter')
-        const sent = await until(
-          '远端接受 session/prompt',
+        // 会话视图起来 + composer 可写。刚建的远端会话是空白会话：官方中栏
+        // 会停在起始页（hero），此时没有「轨迹」页签——这和本机新会话一致，
+        // 不能拿页签当唯一判据。
+        const viewReady = await until(
+          '新会话视图',
           () =>
-            page.evaluate(() =>
-              (window.__DSH_PB_REQUESTS__ ?? []).some(
-                (entry) => /session\/prompt/.test(entry.body ?? '') && entry.payload?.ok === true,
-              ),
-            ),
-          20000,
+            page.evaluate(() => {
+              const phase = document.querySelector('[data-phase]')?.getAttribute('data-phase')
+              return phase === 'hero' || /轨迹/.test(document.body.innerText ?? '')
+            }),
+          15000,
         ).catch(() => false)
-        first.promptSent = Boolean(sent)
-        if (!sent) problems.push('发送后中栏没有出现用户消息')
-        await sleep(4000)
-        await page.screenshot({ path: path.join(OUT, 'ui-5-remote-prompt.png') })
+        first.newSessionPhase = await page
+          .evaluate(() => document.querySelector('[data-phase]')?.getAttribute('data-phase') ?? null)
+          .catch(() => null)
+        if (!viewReady) problems.push('远端新会话没有在中栏打开（既没有起始页也没有会话页签）')
 
-        // 等第一条回复彻底结束再发「停止」用例。否则第二条会排在队列里：点停止
-        // 只停掉第一轮，队列里的 bash 任务接着开跑，running 20s 不归零（假失败）。
-        // 只关心本节自己建的那条会话：同一台 Host 上可能有用户正在跑的会话，
-        // 全 Host 判 running 会把它当成「停止没生效」而假失败。
-        const createdRawId = created.key.replace(/^session:/, '')
-        const readRunning = () =>
-          page.evaluate(
-            async ([hostId, sessionId]) => {
-              const payload = await fetch('/dsh-multihost/api/state', { credentials: 'same-origin' }).then((response) => response.json())
-              const host = (payload?.hosts ?? []).find((item) => item.hostId === hostId)
-              const running = []
-              for (const workspace of host?.workspaces ?? []) {
-                for (const session of workspace.sessions ?? []) {
-                  if (session.running === true && (session.rawId ?? session.id) === sessionId) running.push(session.rawId ?? session.id)
-                }
-              }
-              return running
-            },
-            [/^workspace:multihost:([^:]+):ws:/.exec(firstRemoteKey)?.[1] ?? '', createdRawId],
-          )
-        // 120s：远端模型忙（429 / 排队）时一句话也可能跑一分多钟，60s 会误判。
-        const firstTurnIdle = await until('第一条回复结束', async () => (await readRunning()).length === 0, 120000).catch(
-          () => false,
-        )
-        first.firstTurnSettled = Boolean(firstTurnIdle)
-        if (!firstTurnIdle) {
-          first.firstTurnRunning = await readRunning().catch(() => [])
-          problems.push(`第一条回复 120s 没结束，停止用例可能测到队列里的下一轮（running: ${JSON.stringify(first.firstTurnRunning)}）`)
-        }
-
-        // 停止按钮：官方 `conversation.cancel()` 先 `sessions.scopeOf(this.ctx)` 解析
-        // 会话作用域，再 `binding(id).session.cancel()`。远端 binding 没有作用域时这句
-        // 抛错，而官方 `stop(sessionId)` 把它 `.catch(() => {})` 吞掉——表现是「点停止
-        // 毫无反应，一个请求都不发」。这里发一条要跑一分钟的 bash 任务，点停止，
-        // 要求真的发出 session/cancel 且远端 running 归零。
-        const stopTurn = await page.evaluate(() => {
-          const box = document.querySelector('textarea, [contenteditable="true"]')
-          if (!box) return false
-          box.focus()
-          return true
-        })
-        if (stopTurn) {
-          await page.keyboard.type('请用 bash 工具执行一条命令：for i in $(seq 1 60); do echo $i; sleep 1; done')
+        const box = await page.$('textarea, [contenteditable="true"]')
+        if (!box) {
+          problems.push('远端新会话没有 composer')
+        } else {
+          await box.click()
+          await page.keyboard.type('只回复两个字：收到')
           await page.keyboard.press('Enter')
-        }
-        const stopButton = stopTurn
-          ? await until(
-              '远端运行中出现「停止」按钮',
-              () =>
-                page.evaluate(() => {
-                  const button = [...document.querySelectorAll('button')].find((node) =>
-                    (node.getAttribute('aria-label') ?? '').includes('停止'),
-                  )
-                  return button && !button.disabled ? button.getAttribute('aria-label') : null
-                }),
-              45000,
-            ).catch(() => null)
-          : null
-        first.stopButton = stopButton
-        if (stopButton) {
-          await page.evaluate(() => {
-            const button = [...document.querySelectorAll('button')].find((node) =>
-              (node.getAttribute('aria-label') ?? '').includes('停止'),
-            )
-            button?.click()
-          })
-          const cancelCall = await until(
-            '点停止后发出 session/cancel',
-            () => rpcCalls.some((call) => call.endpoint === 'session/cancel' && call.status < 400),
-            15000,
+          const sent = await until(
+            '远端接受 session/prompt',
+            () =>
+              page.evaluate(() =>
+                (window.__DSH_PB_REQUESTS__ ?? []).some(
+                  (entry) => /session\/prompt/.test(entry.body ?? '') && entry.payload?.ok === true,
+                ),
+              ),
+            20000,
           ).catch(() => false)
-          first.stopCancelCall = Boolean(cancelCall)
-          if (!cancelCall) {
-            problems.push(`点「停止」后没有发出 session/cancel（RPC 记录：${JSON.stringify(rpcCalls.slice(-4))}）`)
-          }
-          // 停止后远端 running 必须归零（/state 是宿主半的权威快照）
-          const stopped = await until('停止后远端 running 归零', async () => (await readRunning()).length === 0, 20000).catch(
+          first.promptSent = Boolean(sent)
+          if (!sent) problems.push('发送后中栏没有出现用户消息')
+          await sleep(4000)
+          await page.screenshot({ path: path.join(OUT, 'ui-5-remote-prompt.png') })
+
+          // 等第一条回复彻底结束再发「停止」用例。否则第二条会排在队列里：点停止
+          // 只停掉第一轮，队列里的 bash 任务接着开跑，running 20s 不归零（假失败）。
+          // 只关心本节自己建的那条会话：同一台 Host 上可能有用户正在跑的会话，
+          // 全 Host 判 running 会把它当成「停止没生效」而假失败。
+          const createdRawId = target.sessionId
+          const readRunning = () =>
+            page.evaluate(
+              async ([hostId, sessionId]) => {
+                const payload = await fetch('/dsh-multihost/api/state', { credentials: 'same-origin' }).then((response) => response.json())
+                const host = (payload?.hosts ?? []).find((item) => item.hostId === hostId)
+                const running = []
+                for (const workspace of host?.workspaces ?? []) {
+                  for (const session of workspace.sessions ?? []) {
+                    if (session.running === true && (session.rawId ?? session.id) === sessionId) running.push(session.rawId ?? session.id)
+                  }
+                }
+                return running
+              },
+              [/^workspace:multihost:([^:]+):ws:/.exec(firstRemoteKey)?.[1] ?? '', createdRawId],
+            )
+          // 120s：远端模型忙（429 / 排队）时一句话也可能跑一分多钟，60s 会误判。
+          const firstTurnIdle = await until('第一条回复结束', async () => (await readRunning()).length === 0, 120000).catch(
             () => false,
           )
-          first.stopSettled = Boolean(stopped)
-          if (!stopped) {
-            first.stopStillRunning = await readRunning().catch(() => [])
-            problems.push(`点「停止」后远端仍有会话处于 running（${JSON.stringify(first.stopStillRunning)}）`)
+          first.firstTurnSettled = Boolean(firstTurnIdle)
+          if (!firstTurnIdle) {
+            first.firstTurnRunning = await readRunning().catch(() => [])
+            problems.push(`第一条回复 120s 没结束，停止用例可能测到队列里的下一轮（running: ${JSON.stringify(first.firstTurnRunning)}）`)
           }
-          await sleep(600)
-          await page.screenshot({ path: path.join(OUT, 'ui-5b-remote-stopped.png') })
-        }
 
-        // 清理：归档这次测试会话（远端），别在列表里堆空白会话
-        if (created) {
-          const cleanup = await page.evaluate(
-            async ([sessionKey, groupKey]) => {
-              const sessionId = sessionKey.replace(/^session:/, '')
-              const match = /^workspace:multihost:([^:]+):ws:/.exec(groupKey ?? '')
-              const hostId = match?.[1]
-              if (!hostId) return { hostId: null, ok: false }
-              const response = await fetch(`/dsh-multihost/api/hosts/${encodeURIComponent(hostId)}/rpc`, {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: { 'content-type': 'application/json', 'x-dsh-multihost-action': '1' },
-                body: JSON.stringify({
-                  endpoint: 'workspace/archiveSession',
-                  args: { request: { sessionId, stopActivity: true } },
-                }),
-              })
-              const payload = await response.json().catch(() => null)
-              return { hostId, ok: response.ok && payload?.ok !== false }
-            },
-            [created.key, firstRemoteKey],
-          ).catch((error) => ({ ok: false, error: String(error) }))
-          first.testSessionCleanup = cleanup
+          // 停止按钮：官方 `conversation.cancel()` 先 `sessions.scopeOf(this.ctx)` 解析
+          // 会话作用域，再 `binding(id).session.cancel()`。远端 binding 没有作用域时这句
+          // 抛错，而官方 `stop(sessionId)` 把它 `.catch(() => {})` 吞掉——表现是「点停止
+          // 毫无反应，一个请求都不发」。这里发一条要跑一分钟的 bash 任务，点停止，
+          // 要求真的发出 session/cancel 且远端 running 归零。
+          const stopTurn = await page.evaluate(() => {
+            const box = document.querySelector('textarea, [contenteditable="true"]')
+            if (!box) return false
+            box.focus()
+            return true
+          })
+          if (stopTurn) {
+            await page.keyboard.type('请用 bash 工具执行一条命令：for i in $(seq 1 60); do echo $i; sleep 1; done')
+            await page.keyboard.press('Enter')
+          }
+          const stopButton = stopTurn
+            ? await until(
+                '远端运行中出现「停止」按钮',
+                () =>
+                  page.evaluate(() => {
+                    const button = [...document.querySelectorAll('button')].find((node) =>
+                      (node.getAttribute('aria-label') ?? '').includes('停止'),
+                    )
+                    return button && !button.disabled ? button.getAttribute('aria-label') : null
+                  }),
+                45000,
+              ).catch(() => null)
+            : null
+          first.stopButton = stopButton
+          if (stopButton) {
+            await page.evaluate(() => {
+              const button = [...document.querySelectorAll('button')].find((node) =>
+                (node.getAttribute('aria-label') ?? '').includes('停止'),
+              )
+              button?.click()
+            })
+            const cancelCall = await until(
+              '点停止后发出 session/cancel',
+              () => rpcCalls.some((call) => call.endpoint === 'session/cancel' && call.status < 400),
+              15000,
+            ).catch(() => false)
+            first.stopCancelCall = Boolean(cancelCall)
+            if (!cancelCall) {
+              problems.push(`点「停止」后没有发出 session/cancel（RPC 记录：${JSON.stringify(rpcCalls.slice(-4))}）`)
+            }
+            // 停止后远端 running 必须归零（/state 是宿主半的权威快照）
+            const stopped = await until('停止后远端 running 归零', async () => (await readRunning()).length === 0, 20000).catch(
+              () => false,
+            )
+            first.stopSettled = Boolean(stopped)
+            if (!stopped) {
+              first.stopStillRunning = await readRunning().catch(() => [])
+              problems.push(`点「停止」后远端仍有会话处于 running（${JSON.stringify(first.stopStillRunning)}）`)
+            }
+            await sleep(600)
+            await page.screenshot({ path: path.join(OUT, 'ui-5b-remote-stopped.png') })
+          }
+
         }
-      }
+      }, (address) => page.evaluate(async ({ hostId, sessionId }) => {
+        const response = await fetch(`/dsh-multihost/api/hosts/${encodeURIComponent(hostId)}/rpc`, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json', 'x-dsh-multihost-action': '1' },
+          body: JSON.stringify({
+            endpoint: 'workspace/archiveSession',
+            args: { request: { sessionId, stopActivity: true } },
+          }),
+        })
+        const payload = await response.json().catch(() => null)
+        return { hostId, ok: response.ok && payload?.ok === true && payload.value?.ok !== false, status: response.status }
+      }, address), first, problems)
     }
   }
 
@@ -1433,82 +1419,34 @@ try {
       return null
     }, candidates)
     first.remoteAddWorkspace = { target }
-    // 登记前的工作区集合：万一对话框把别的目录也登记了（旧版出过这种问题），
-    // 清理时能一并处理。
-    const workspacesBefore = await page.evaluate(async () => {
-      try {
-        const state = await (await fetch('/dsh-multihost/api/state', { credentials: 'same-origin' })).json()
-        const map = {}
-        for (const host of state?.hosts ?? []) {
-          map[host.hostId] = (host.workspaces ?? [])
-            .filter((workspace) => typeof workspace.workspaceId === 'string' && workspace.workspaceId)
-            .map((workspace) => ({ workspaceId: workspace.workspaceId, cwd: workspace.cwd }))
-        }
-        return map
-      } catch {
-        return {}
-      }
-    })
-
-    const findWorkspace = () =>
-      page.evaluate(async ({ hostId, path }) => {
-        const state = await fetch('/dsh-multihost/api/state', { credentials: 'same-origin' }).then((response) => response.json())
-        const host = (state?.hosts ?? []).find((entry) => entry.hostId === hostId)
-        const workspace = (host?.workspaces ?? []).find((entry) => entry.cwd === path)
-        return workspace
-          ? {
-              workspaceId: workspace.workspaceId,
-              cwd: workspace.cwd,
-              title: workspace.name,
-              rowKey: `workspace:${workspace.id ?? ''}`,
-            }
-          : null
-      }, target)
-
-    /**
-     * 清理这次自检登记的远端工作区。
-     *
-     * 除了目标路径，还要收拾「意外多出来的」：对话框出过把父目录当成目标登记
-     * 的问题，只按 cwd 找目标会漏掉它，让远端留下一条工作区登记（还会改变
-     * 侧栏的目录层级）。
-     */
-    const remove = async () => {
-      const found = await findWorkspace().catch(() => null)
-      const extra = await page.evaluate(async (before) => {
-        try {
-          const state = await (await fetch('/dsh-multihost/api/state', { credentials: 'same-origin' })).json()
-          const removed = []
-          for (const host of state?.hosts ?? []) {
-            const known = new Set((before[host.hostId] ?? []).map((workspace) => workspace.workspaceId))
-            for (const workspace of host.workspaces ?? []) {
-              if (typeof workspace.workspaceId !== 'string' || !workspace.workspaceId) continue
-              if (known.has(workspace.workspaceId)) continue
-              if (
-                workspace.cwd === target.path
-              ) {
-                removed.push({ cwd: workspace.cwd, skipped: '由目标清理处理' })
-                continue
-              }
-              const response = await fetch(`/dsh-multihost/api/hosts/${encodeURIComponent(host.hostId)}/rpc`, {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: { 'content-type': 'application/json', 'x-dsh-multihost-action': '1' },
-                body: JSON.stringify({ endpoint: 'workspace/delete', args: { request: { workspaceId: workspace.workspaceId } } }),
-              })
-              const payload = await response.json().catch(() => null)
-              removed.push({ cwd: workspace.cwd, ok: response.ok && payload?.ok !== false })
-            }
+    // 只允许清理本次指定的目标；并发产生的其它工作区不能推定为测试资源。
+    const listWorkspaces = () => page.evaluate(async (hostId) => {
+      const state = await fetch('/dsh-multihost/api/state', { credentials: 'same-origin' }).then((response) => response.json())
+      const host = state?.hosts?.find((entry) => entry.hostId === hostId)
+      if (host?.status !== 'online' || !Array.isArray(host.workspaces)) throw new Error('无法确认远端工作区状态')
+      return host.workspaces
+    }, target.hostId)
+    const before = target ? await listWorkspaces() : []
+    if (before.some((item) => item.cwd === target.path)) throw new Error('测试目标已被其它操作登记')
+    const findWorkspace = async () => {
+      const workspace = (await listWorkspaces()).find((entry) => entry.cwd === target.path)
+      return workspace
+        ? {
+            workspaceId: workspace.workspaceId,
+            cwd: workspace.cwd,
+            title: workspace.name,
+            rowKey: `workspace:${workspace.id ?? ''}`,
           }
-          return removed
-        } catch {
-          return []
-        }
-      }, workspacesBefore).catch(() => [])
-      const stray = (extra ?? []).filter((entry) => entry.skipped === undefined)
-      if (stray.length > 0) {
-        problems.push(`自检意外登记了其它目录并已清理：${stray.map((entry) => entry.cwd).join('、')}`)
-      }
-      if (!found?.workspaceId) return { ok: true, skipped: '没有登记（无需清理）', stray }
+        : null
+    }
+    const remove = async () => {
+      const current = await listWorkspaces()
+      const known = new Set(before.map((item) => item.workspaceId))
+      const stray = current.filter((item) => !known.has(item.workspaceId) && item.cwd !== target.path).map(({ cwd }) => cwd)
+      if (stray.length) problems.push('检测到额外工作区，无法确认归属，未自动删除')
+      const found = current.find((item) => item.cwd === target.path)
+      if (!found) return { ok: true, skipped: '没有登记（无需清理）', stray }
+      if (!found.workspaceId || known.has(found.workspaceId)) return { ok: false, reason: '无法确认新增工作区身份' }
       const removed = await page.evaluate(async ({ hostId, workspaceId }) => {
         const response = await fetch(`/dsh-multihost/api/hosts/${encodeURIComponent(hostId)}/rpc`, {
           method: 'POST',
@@ -1517,7 +1455,7 @@ try {
           body: JSON.stringify({ endpoint: 'workspace/delete', args: { request: { workspaceId } } }),
         })
         const payload = await response.json().catch(() => null)
-        return payload?.ok === true
+        return response.ok && payload?.ok === true && payload.value?.ok !== false
       }, { hostId: target.hostId, workspaceId: found.workspaceId })
       return { ok: removed === true, workspaceId: found.workspaceId, stray }
     }
@@ -1642,7 +1580,7 @@ try {
         const removed = await remove().catch((error) => ({ ok: false, reason: String(error) }))
         first.remoteAddWorkspace.cleanup = removed
         if (removed.ok !== true) problems.push('清理远端测试工作区失败（远端可能残留一条工作区登记）')
-        const unregistered = await until('远端登记已删除', async () => ((await findWorkspace().catch(() => null)) ? null : true), 25000)
+        const unregistered = await until('远端登记已删除', async () => ((await findWorkspace()) ? null : true), 25000)
           .then(() => true)
           .catch(() => false)
         first.remoteAddWorkspace.removed = unregistered
@@ -2397,18 +2335,11 @@ try {
 
   // ---- 收尾 ----
   const { realErrors, knownWarnings } = classifyConsoleErrors(consoleErrors, apiErrors, KNOWN_NOISE)
-  const result = { base, mode: QUICK ? 'quick' : 'full', ...first, apiErrors, consoleErrors: realErrors, knownWarnings }
-  fs.writeFileSync(path.join(OUT, 'ui-check.json'), JSON.stringify(result, null, 2))
-  console.log(JSON.stringify(result, null, 2))
+  Object.assign(first, { apiErrors, consoleErrors: realErrors, knownWarnings })
   if (realErrors.length) problems.push(`页面报错 ${realErrors.length} 条`)
-
-  if (problems.length) {
-    console.error('\n断言失败：')
-    for (const problem of problems) console.error(' -', problem)
-    process.exitCode = 1
-  } else {
-    console.log('\n全部断言通过')
-  }
+} catch (error) {
+  problems.push(String(error))
 } finally {
-  await browser.close()
+  await browser.close().catch((error) => problems.push(String(error)))
+  writeReport(path.join(OUT, 'ui-check.json'), base, first, problems)
 }
