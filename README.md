@@ -59,3 +59,4 @@ The package was renamed from `dsh-peerbar` to `dsh-multihost`, and versioning re
 - **Credentials are stored locally**: the token and the exchanged cookie are stored in `~/.dsh/dsh-multihost.json` (mode 0600) and are not returned in API responses. **Open in browser** is the only feature that hands the saved token to the local browser: the host composes a remote URL containing the token and opens it in the default browser
 - **Self-signed certificates**: untrusted certificates are rejected by default. For a self-signed certificate on the LAN, check **Skip certificate check (self-signed LAN only)** for that host; intranet use only.
 - **Direct connectivity required**: no relaying or NAT traversal; only same-subnet or directly reachable addresses are supported
+- **Automation tasks are local-only**: remote scheduled tasks are not listed, rescheduled, or deleted through the plugin; manage them in the remote UI

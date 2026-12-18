@@ -255,3 +255,4 @@ node scripts/panel-check.mjs        # 派生面板：远端文档预览 + 自动
     名册与输出（`job/list` / `job/follow`）是只读流，走 `lib/jobs.js`。
   - 时间线编辑：用户在时间线面板亲手操作（任务勾选/暂停继续/标注/导入导出/删除/优先级），
     经 `/hosts/<id>/timeline` 转发远端 `/timeline/edit`；`locale` 只同步浏览器语言。
+- 自动化任务只显示本机任务：不代理 `schedule/*`，不展示、改期或删除远端定时任务。
