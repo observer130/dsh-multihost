@@ -184,6 +184,24 @@ test('store：配置替换只在令牌/TLS/启停变化时失效，写盘期间�
   assert.equal(store.commitHostUpdate('missing', token), null)
 })
 
+test('store：setCookie 只接受当前代际的写入', () => {
+  const store = createHostStore()
+  const host = store.add(baseHost())
+  const generation = store.captureGeneration(id)
+  assert.equal(store.setCookie(id, { header: 'fresh' }, generation), true)
+  assert.deepEqual(host.cookie, { header: 'fresh' })
+  assert.equal(store.setCookie(id, { header: 'stale' }, Symbol('old')), false)
+  assert.deepEqual(host.cookie, { header: 'fresh' })
+  assert.equal(store.setCookie('missing', { header: 'x' }, generation), false)
+
+  store.invalidateProbe(id)
+  assert.equal(store.setCookie(id, { header: 'stale' }, generation), false)
+  assert.deepEqual(host.cookie, { header: 'fresh' })
+  assert.equal(store.setCookie(id, null, store.captureGeneration(id)), true)
+  assert.equal(host.cookie, null)
+  assert.equal(store.setCookie(id, { header: 'x' }, null), false)
+})
+
 test('store：探活成功与失败转换、退避、兼容状态、归档诊断去重与快照保留', () => {
   let clock = 1000
   const store = createHostStore({ now: () => clock, random: () => 0.5 })
@@ -558,6 +576,10 @@ test('createPeers：配置写盘、探活回写、令牌/停用失效与删除�
   assert.equal(peers.applyLocalEcho(hostId, 'session/rename', {
     request: { sessionId: 's1', title: 'stale' },
   }, {}, generation), false)
+  assert.equal(peers.setHostCookie(hostId, { header: 'stale' }, generation), false)
+  const liveGeneration = peers.captureGeneration(hostId)
+  assert.equal(peers.setHostCookie(hostId, { header: 'via-store' }, liveGeneration), true)
+  assert.equal(peers.getHost(hostId).cookie.header, 'via-store')
 
   calls[2].resolve({
     ok: true,
@@ -598,6 +620,41 @@ test('createPeers：配置写盘、探活回写、令牌/停用失效与删除�
   assert.deepEqual(peers.state().hosts, [])
   assert.deepEqual((await readRegistry()).hosts, [])
   assert.equal(await peers.removeHost(hostId), false)
+})
+
+test('createPeers：探活 AUTH_REQUIRED 通过 store 清空 Cookie 并落盘', async (t) => {
+  const { probe, calls } = deferredProbe()
+  const { peers } = await setupPeers(t, {
+    probe,
+    config: { probeIntervalMs: 5000, requestTimeoutMs: 1000 },
+  })
+  const { hostId } = await peers.addHost({ origin: 'https://auth.invalid', token: 'tok' })
+  calls[0].resolve({
+    ok: true,
+    status: 'online',
+    code: null,
+    message: '',
+    latencyMs: 1,
+    items: [],
+    registry: null,
+    cookieRefreshed: true,
+    cookie: { header: 'good' },
+  })
+  await peers.probeNow(hostId)
+  assert.equal(peers.getHost(hostId).cookie.header, 'good')
+  assert.equal((await readRegistry()).hosts[0].cookie.header, 'good')
+
+  const auth = peers.probeNow(hostId)
+  calls[1].resolve({
+    ok: false,
+    status: 'auth-required',
+    code: 'auth-required',
+    message: 'expired',
+    latencyMs: 1,
+  })
+  await auth
+  assert.equal(peers.getHost(hostId).cookie, null)
+  assert.equal((await readRegistry()).hosts[0].cookie ?? null, null)
 })
 
 test('createPeers：load 恢复新鲜缓存快照，过期缓存保持未探活状态', async (t) => {
