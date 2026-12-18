@@ -172,7 +172,7 @@ test('远端事件流重连不产生重复提问等待，断开时中止旧代�
   first.emitItem({ type: 'ready', clientId: 'c1' })
   first.emitItem({ type: 'waterfall', ...question })
   await until(() => dispatchCalls.length === 1, '第一次派发 waterfall')
-  assert.equal(dispatchCalls[0].target.name, 'multihost:remote-agent:session-1')
+  assert.equal(dispatchCalls[0].target.name, 'multihost:remote-agent:multihost:h1:sess:session-1')
   assert.equal(dispatchCalls[0].frame.type, 'request')
   assert.equal(dispatchCalls[0].frame.eventId, 'ev-1')
   assert.equal(dispatchCalls[0].frame.request.questions[0].id, 'deploy')
