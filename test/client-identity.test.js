@@ -1,16 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import vm from 'node:vm'
 import { virtualSessionId } from '../lib/identity.js'
+import { loadClientModule } from './support/client-module.js'
 
-let api
-vm.runInNewContext(readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8'), {
-  __MULTIHOST_TEST__: true,
-  window: { __ModuleLoader__: { load(module) { api = module.factory(() => ({})).__multihostTest } } },
-})
-
-test('本机、双远端同名会话和子代理互不覆盖', () => {
+test('本机、双远端同名会话和子代理互不覆盖', async () => {
+  const api = await loadClientModule()
   const hosts = ['a', 'b'].map((hostId) => ({
     hostId, status: 'online',
     workspaces: [{ id: hostId, workspaceId: 'w', sessions: [{ rawId: 'same', pinned: hostId === 'a' }] }],
@@ -28,7 +22,8 @@ test('本机、双远端同名会话和子代理互不覆盖', () => {
   }
 })
 
-test('协议边界只解包所属主机地址，保留用户内容和原参数', () => {
+test('协议边界只解包所属主机地址，保留用户内容和原参数', async () => {
+  const api = await loadClientModule()
   const id = virtualSessionId('a', 'raw:id')
   const args = { request: { sessionId: id, address: { childSessionId: id }, title: id } }
   const wire = api.wireAddress('a', args)

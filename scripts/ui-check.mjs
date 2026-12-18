@@ -174,7 +174,9 @@ try {
     apiErrors.push({ status: response.status(), url: url.replace(/^https?:\/\/[^/]+/, ''), endpoint, body })
   })
 
-  await page.goto(base, { waitUntil: 'networkidle2', timeout: 40000 })
+  // 远端会话恢复后会维持长连接（SSE/事件流），networkidle 可能永远不到达；
+  // 改用 DOM 就绪，后面的显式 until 负责等待真实 UI 出现。
+  await page.goto(base, { waitUntil: 'domcontentloaded', timeout: 40000 })
   // 先等官方树异步画出本机工作区。
   await until('侧栏出现工作区行', () => page.evaluate(() => document.querySelectorAll('[data-row-key^="workspace:"]').length > 0), 30000)
   // 远端组要等第一轮 /state（5s 内）投影进 store，这里多留 1s 余量。
@@ -1691,7 +1693,7 @@ try {
       localStorage.removeItem('dsh-multihost.collapsedRemote.v1')
       localStorage.removeItem('dsh-multihost.collapsedRemote.migrated.v1')
     })
-    await page.reload({ waitUntil: 'networkidle2', timeout: 40000 })
+    await page.reload({ waitUntil: 'domcontentloaded', timeout: 40000 })
     await until(
       '重载后出现主机行',
       () => page.evaluate(() => document.querySelectorAll('[data-row-key^="workspace:"]').length > 0),
@@ -1717,13 +1719,17 @@ try {
       const selected = [...document.querySelectorAll('[data-row-key^="session:"]')].find(
         (row) => /selected|selectedRow/i.test(row.className) || row.getAttribute('aria-selected') === 'true',
       )
-      const rawId = selected?.getAttribute('data-row-key')?.replace(/^session:/, '') ?? null
-      if (!rawId) return null
+      const selectedId = selected?.getAttribute('data-row-key')?.replace(/^session:/, '') ?? null
+      if (!selectedId) return null
       try {
         const state = await fetch('/dsh-multihost/api/state', { credentials: 'same-origin' }).then((response) => response.json())
         for (const host of state?.hosts ?? []) {
           for (const workspace of host.workspaces ?? []) {
-            if ((workspace.sessions ?? []).some((session) => session.rawId === rawId)) return workspace.workspaceId ?? null
+            // 远端会话在官方 store 与侧栏行里用虚拟 ID；状态里同时有 `id`（虚拟）和
+            // `rawId`（裸 ID）。只用 rawId 比较会把当前远端会话组误判成「非当前组」。
+            if ((workspace.sessions ?? []).some((session) => session.id === selectedId || session.rawId === selectedId)) {
+              return workspace.workspaceId ?? null
+            }
           }
         }
       } catch {
@@ -2227,7 +2233,7 @@ try {
   {
     // 前面的设置页收尾只按了一次 Escape（关的是「添加主机」弹窗），设置浮层
     // 可能还盖在页面上；重载一次得到干净页面再切到自动化任务页。
-    await page.goto(base, { waitUntil: 'networkidle2', timeout: 40000 })
+    await page.goto(base, { waitUntil: 'domcontentloaded', timeout: 40000 })
     await until(
       '重载后侧栏出现工作区行',
       () => page.evaluate(() => document.querySelectorAll('[data-row-key^="workspace:"]').length > 0),

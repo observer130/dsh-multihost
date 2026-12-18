@@ -38,7 +38,7 @@
     "dsh": ">=0.3.0-0 <0.4.0-0"
   },
   "scripts": {
-    "check": "node --check lib/index.js && node --check lib/client.js",
+    "check": "for f in lib/*.js; do node --check \"$f\" || exit 1; done",
     "test": "node --test test/*.test.js"
   },
   "keywords": [
