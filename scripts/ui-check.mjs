@@ -5,14 +5,16 @@
  * 用法：
  *   node scripts/ui-check.mjs            # 发布前全量：含远端新建会话 + 发消息（≤180s）
  *   node scripts/ui-check.mjs --quick    # 日常：只验树与打开会话（约 40s）
- *   node scripts/ui-check.mjs --base <url>
+ *   node scripts/ui-check.mjs --base <url> [--quick] [--cdp <browser-url>]
  *
- * 产物默认在 .tmp/（DSH_TEST_OUT 可覆盖）：ui-1-sidebar.png、ui-2-remote-expanded.png、
- *       ui-3-remote-session.png、
- *       ui-4-remote-new.png、ui-5-remote-terminal.png、ui-6-remote-terminal.png、
- *       ui-7-plan-preview.png、ui-0-add-workspace.png、ui-0b-add-workspace-remote.png、
- *       ui-8-remote-workspace.png、ui-9-grouping-off.png、ui-10-settings.png、
- *       ui-10b-add-host.png、ui-11-changes-card.png、ui-check.json
+ * 产物默认在 .tmp/（DSH_TEST_OUT 可覆盖）：ui-1-sidebar.png、ui-0c-picker.png、
+ *       ui-0d-picker-add.png、ui-1b-hosts-expanded.png、ui-0-add-workspace.png、
+ *       ui-0b-add-workspace-remote.png、ui-2-remote-expanded.png、ui-3-remote-session.png、
+ *       ui-3b-new-session-hero.png、ui-4-remote-new.png、ui-5-remote-prompt.png、
+ *       ui-5b-remote-stopped.png、ui-6-remote-terminal.png、ui-7-plan-preview.png、
+ *       ui-8-remote-workspace.png、ui-8-debug.png、ui-9-grouping-off.png、
+ *       ui-10-settings.png、ui-10b-add-host.png、ui-11-changes-card.png、
+ *       ui-12-schedule.png、ui-13-local-workspace.png、ui-check.json
  * 退出码：0 通过；1 有断言失败或页面报错
  */
 import fs from 'node:fs'
@@ -23,8 +25,8 @@ const puppeteer = loadPuppeteer()
 fs.mkdirSync(OUT, { recursive: true })
 
 // 这些噪声与功能无关，统一忽略：Immer / client-store 的报错多是合成 retention
-// 订阅的已知噪声，404 多是 favicon，`sidebar.workspaces` 冲突是旧影子树时代
-// 遗留（当前不注册该位置）。
+// 订阅的已知噪声，404 多是 favicon。`sidebar.workspaces` 单槽冲突来自旧影子树实现，
+// 当前版本不注册该位置；保留该模式仅为容忍旧 profile / 缓存页面。
 const KNOWN_NOISE = [
   /\[Immer\]/,
   /\[client-store\] subscriber failed/,
@@ -2115,8 +2117,8 @@ try {
       } catch {
         /* 下面按形状不合格处理 */
       }
-      // 官方 `isChangesSummary` 的必填项（turn/cwd/files）；旧格式摘要没有 cwd
-      // （0.2.x 就是如此），官方客户端会按 missing 处理，卡片本来就不会渲染。
+      // 官方 `isChangesSummary` 的必填项（turn/cwd/files）；0.3.0 之前的旧格式摘要
+      // 可能没有 cwd（0.2.x 如此），官方客户端会按 missing 处理，卡片本来就不会渲染。
       // 这不是转发的回归，和 HTTP 404 一样记 skipped。
       const cardShape = Boolean(
         summary
@@ -2281,8 +2283,8 @@ try {
       10000,
     ).catch(() => problems.push('「自动化任务」页没有渲染出来（§11）'))
     await sleep(1200)
-    // 夹具里的任务可能已经投递完（status=inactive），默认的「已开启」看不到它，
-    // 点「全部」再断言——这不是插件的数据问题。
+    // 夹具里的任务可能已经投递完/结束（status=ended；0.3.0 状态为 active|paused|ended），
+    // 默认的「已开启」看不到它，点「全部」再断言——这不是插件的数据问题。
     await page.evaluate(() => {
       const all = [...document.querySelectorAll('button, [role="tab"], [role="radio"]')].find(
         (node) => (node.textContent ?? '').trim() === '全部',

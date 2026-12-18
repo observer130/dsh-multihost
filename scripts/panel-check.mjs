@@ -8,7 +8,8 @@
  * 与 ui-check 分开：这几项依赖远端数据（有交付物的会话、真实任务、带子代理的
  * 会话），不是每个环境都齐；缺数据时记为 skipped，不算失败。
  *
- * 产物：.tmp/panel-check.json、panel-preview.png（DSH_TEST_OUT 可覆盖）
+ * 产物：.tmp/panel-check.json、panel-preview.png、panel-subagents.png、
+ *       panel-subagents-child.png（DSH_TEST_OUT 可覆盖）
  * 退出码：0 通过（含 skipped）；1 有断言失败或页面报错。
  */
 import fs from 'node:fs'
@@ -236,8 +237,9 @@ try {
         .find((button) => button.getAttribute('aria-label') === '自动化任务')?.click()
     })
     await new Promise((resolve) => setTimeout(resolve, 2500))
-    // 「自动化任务」页默认只看「已开启」，夹具里的任务可能早已投递完
-    // （status=inactive），不点「全部」是看不到的；这不是插件的数据问题。
+    // 「自动化任务」页默认只看「已开启」，夹具里的任务可能早已投递完/结束
+    // （status=ended；0.3.0 状态为 active|paused|ended），不点「全部」是看不到的；
+    // 这不是插件的数据问题。
     const filter = await page.evaluate(() => {
       const all = [...document.querySelectorAll('button, [role="tab"], [role="radio"]')].find(
         (node) => (node.textContent ?? '').trim() === '全部',
@@ -333,12 +335,7 @@ try {
             }))
             const sub = document.querySelector('[data-session-panel-section="subagents"]')
             const rows = sub
-              ? [
-                // 子代理列表走通用「活动」列表，行是 [data-activity-row]
-                ...sub.querySelectorAll('[data-session-panel-activities="subagents"] [data-activity-row]'),
-                // 旧版 tree 结构
-                ...sub.querySelectorAll('[data-subagents-section] [role="treeitem"], [data-subagents-section] button'),
-              ]
+              ? [...sub.querySelectorAll('[data-session-panel-activities="subagents"] [data-activity-row]')]
                 .map((node) => (node.innerText ?? node.getAttribute('aria-label') ?? '').replace(/\s+/g, ' ').trim())
                 .filter(Boolean)
               : []
