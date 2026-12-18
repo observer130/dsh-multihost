@@ -6,15 +6,19 @@ import vm from 'node:vm';
 // 契约来源：dsh-api-session-controller 的 sessions/service.js（retainScope、
 // publishRetention）及 dsh-cordis-client-runner 的 SlotCore / StoredEntry。
 // 使用真实分片，隔离官方服务和外部 IO，不要求 CI 有桌面版或已登录的 profile。
-function fixture() {
+function loadChunk(name, warnings = []) {
   let chunk;
-  const warnings = [];
-  vm.runInNewContext(readFileSync(new URL('../lib/client.bindings.js', import.meta.url), 'utf8'), {
+  vm.runInNewContext(readFileSync(new URL(`../lib/client.${name}.js`, import.meta.url), 'utf8'), {
     window: { __ModuleLoader__: { load(value) { chunk = value; } } },
     Map, Set, setTimeout, clearTimeout, setInterval: () => 1, clearInterval() {},
     console: { info() {}, warn(...args) { warnings.push(args); } },
   });
-  const { createBindings } = chunk.factory(() => ({}));
+  return chunk.factory(() => loadChunk('core', warnings));
+}
+
+function fixture() {
+  const warnings = [];
+  const { createBindings } = loadChunk('bindings', warnings);
   const federated = { sessions: new Map() };
   const api = createBindings({
     federated, federatedProjections: new Map(), makeSessionScope: ctx => ctx,
@@ -40,6 +44,114 @@ function fixture() {
   };
   return { ctx, sessions, api, base, register, warnings, federated };
 }
+
+test('工作区首次刷新失败回滚，重试与重装不重复登记', () => {
+  const federation = loadChunk('federation').createFederation();
+  const model = Object.create({ buildSnapshot() {} });
+  const ctx = { workspaces: { model } };
+  model.invalidate = () => { throw new Error('refresh'); };
+  assert.throws(() => federation.installFederatedWorkspaces(ctx), /refresh/);
+  assert.equal(model.__multihostFederated, undefined);
+  assert.equal(Object.hasOwn(model, 'buildSnapshot'), false);
+  assert.equal(federation.restores.length, 0);
+  model.invalidate = () => {};
+  federation.installFederatedWorkspaces(ctx);
+  federation.installFederatedWorkspaces(ctx);
+  assert.equal(federation.restores.length, 1);
+  federation.restores.pop()();
+  assert.equal(Object.hasOwn(model, 'buildSnapshot'), false);
+});
+
+test('联邦写操作跨多个服务失败时一起回滚，不残留单独的代理', () => {
+  const federation = loadChunk('federation').createFederation();
+  const bindings = loadChunk('bindings').createBindings({ federation });
+  const workspaces = Object.create({ rename() {} });
+  const sessions = Object.create({ fork() {} });
+  const uiWorkspace = Object.freeze({ openWorkspace() {} });
+  const ctx = { workspaces, sessions, uiWorkspace };
+  assert.throws(() => bindings.installFederatedActions(ctx, assert.fail), /openWorkspace/);
+  assert.deepEqual(Object.keys(workspaces), []);
+  assert.deepEqual(Object.keys(sessions), []);
+  assert.equal(federation.restores.length, 0);
+  ctx.uiWorkspace = { ...uiWorkspace };
+  bindings.installFederatedActions(ctx, assert.fail);
+  bindings.installFederatedActions(ctx, assert.fail);
+  assert.equal(federation.restores.length, 1);
+  federation.restores.pop()();
+  assert.equal(ctx.uiWorkspace.openWorkspace, uiWorkspace.openWorkspace);
+  assert.deepEqual(Object.keys(workspaces), []);
+  assert.deepEqual(Object.keys(sessions), []);
+});
+
+test('状态表卸载精确恢复原方法，保留官方订阅及其他插件的新方法', () => {
+  const control = loadChunk('control').createControl();
+  const cleanup = [];
+  let off = 0;
+  const original = { subscribe: () => () => off++, getSnapshot() {}, mark() {} };
+  const status = Object.create(original);
+  const ctx = { get: () => status };
+  const install = () => control.installRemoteStatusOverlay(ctx, fn => cleanup.push(fn));
+  Object.defineProperty(status, 'mark', { configurable: true, value: original.mark });
+  assert.throws(install, /mark/);
+  assert.equal(status.subscribe, original.subscribe);
+  assert.equal(status.getSnapshot, original.getSnapshot);
+  assert.equal(cleanup.length, 0);
+  delete status.mark;
+  install();
+  install();
+  assert.equal(cleanup.length, 1);
+  const unsubscribe = status.subscribe(() => {});
+  const later = () => {};
+  status.mark = later;
+  cleanup.pop()();
+  assert.equal(status.mark, later);
+  assert.deepEqual(Object.keys(status), ['mark']);
+  assert.equal(off, 0);
+  unsubscribe();
+  assert.equal(off, 1);
+});
+
+test('会话安装中途被拒绝时回滚原型和列表，允许重试，不覆盖后装补丁', () => {
+  const { api, sessions, ctx } = fixture();
+  const original = sessions.retainScope;
+  const list = Object.create({ set() {}, getSnapshot: sessions.list.getSnapshot });
+  sessions.list = list;
+  Object.defineProperty(list, '__multihostPatched', { configurable: true, value: false });
+  assert.throws(() => api.installRemoteSessions(ctx), /__multihostPatched/);
+  assert.equal(sessions.retainScope, original);
+  assert.equal(sessions.__multihostRegistry, undefined);
+  assert.deepEqual(Object.getOwnPropertyNames(list), ['__multihostPatched']);
+  delete list.__multihostPatched;
+  api.installRemoteSessions(ctx);
+  const restore = sessions.__multihostRestore;
+  const later = () => ({});
+  list.getSnapshot = later;
+  restore();
+  assert.equal(list.getSnapshot, later);
+  assert.deepEqual(Object.getOwnPropertyNames(list), ['getSnapshot']);
+  api.installRemoteSessions(ctx);
+  restore();
+  assert.notEqual(sessions.retainScope, original);
+  sessions.__multihostRestore();
+  assert.equal(sessions.retainScope, original);
+});
+
+test('slot 订阅失败不留下标记或覆盖，下一轮可安装并正常卸载', () => {
+  const { api, ctx } = fixture();
+  const base = { entries() {}, entriesOfSlot() {}, spec() {}, markDirty() {}, flush() {}, records: new Map() };
+  ctx.slots = { _core: Object.create(base) };
+  ctx.uiSession = { current: { subscribe() { throw new Error('subscribe'); } } };
+  assert.throws(() => api.installRemoteConversationUiFilter(ctx, assert.fail), /subscribe/);
+  assert.equal(ctx.slots.__multihostSessionUiFilter, undefined);
+  assert.deepEqual(Object.keys(ctx.slots._core), []);
+  let calls = 0;
+  ctx.uiSession.current.subscribe = () => () => calls++;
+  let restore;
+  api.installRemoteConversationUiFilter(ctx, fn => { restore = fn; });
+  restore();
+  restore();
+  assert.equal(calls, 1);
+});
 
 test('四参 retainScope 保留 facets 与连接语义，侧栏不抢主视图，释放幂等', async t => {
   const { ctx, sessions, api, register } = fixture();

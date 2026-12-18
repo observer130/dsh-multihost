@@ -40,7 +40,9 @@
   "scripts": {
     "check": "for f in lib/*.js; do node --check \"$f\" || exit 1; done",
     "test": "node --test test/*.test.js",
-    "quality": "npm run check && npm test && npm pack --dry-run --ignore-scripts"
+    "check:pack": "node scripts/check-pack.mjs",
+    "check:dsh": "node scripts/check-dsh.mjs",
+    "quality": "npm run check && npm test && npm run check:pack"
   },
   "keywords": [
     "dsh",

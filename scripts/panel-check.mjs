@@ -12,6 +12,7 @@
  *       panel-subagents-child.png（DSH_TEST_OUT 可覆盖）
  * 退出码：0 通过（含 skipped）；1 有断言失败或页面报错。
  */
+import { writeReport } from './check-report.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { OUT, chromePath, classifyConsoleErrors, loadPuppeteer } from './check-env.mjs'
@@ -417,16 +418,9 @@ try {
   result.knownWarnings = knownWarnings
   result.apiErrors = apiErrors
   if (realErrors.length) problems.push(`页面报错 ${realErrors.length} 条`)
-  result.problems = problems
-  fs.writeFileSync(path.join(OUT, 'panel-check.json'), JSON.stringify(result, null, 2))
-  console.log(JSON.stringify(result, null, 2))
-  if (problems.length) {
-    console.error('\n断言失败：')
-    for (const problem of problems) console.error(' -', problem)
-    process.exitCode = 1
-  } else {
-    console.log('\n面板自检通过')
-  }
+} catch (error) {
+  problems.push(String(error))
 } finally {
-  await browser.close()
+  await browser.close().catch((error) => problems.push(String(error)))
+  writeReport(path.join(OUT, 'panel-check.json'), base, result, problems)
 }
