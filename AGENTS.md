@@ -4,7 +4,7 @@
 
 - **是什么**：一个 DeepSeek Harness（dsh）插件，**把多台主机的 dsh 聚合进本机前端**：在官方侧栏里列出本机与多台远端主机的工作区、会话，点开远端会话仍由官方中栏渲染，执行留在远端。公开说明以 README 为准；开发文档见 `docs/`（需求基线、架构、插件规范、发布流程、远端终端）。
 - **技术栈**：纯 JavaScript ESM，**无构建步骤**，目标零第三方依赖。宿主半跑在 Node，客户端半是浏览器 `__ModuleLoader__` bundle。
-- **两半结构**：`lib/index.js` 宿主半（注册路由、探活、拉取远端快照、缓存）；`lib/client.js` 客户端半（投影进官方 store、合成 SessionBinding、`settings.section`）。两半之间只通过同源 HTTP/WS 通信。
+- **两半结构**：`lib/index.js` 宿主半（注册路由、探活、拉取远端快照、缓存）；`lib/client.js` 客户端半协调器（`__ModuleLoader__` 入口，装配 client chunks：投影进官方 store、合成 SessionBinding、`settings.section`）。两半之间只通过同源 HTTP/WS 通信。
 
 ## 架构不变量
 
@@ -16,6 +16,7 @@
 - **远端只提供数据，不提供 UI**。不加载远端插件 bundle，不把远端 slot 接进来。
 - **虚拟 ID 才是主键**：`multihost:<hostId>:<kind>:<rawId>`，会话为 `multihost:<hostId>:sess:<rawId>`。浏览器联邦层用虚拟 id 隔离会话身份，只在发往远端的协议边界还原裸 id、收到远端数据时再转回虚拟 id；裸 `workspaceId`/`sessionId` 在不同 Host 间会撞。
 - **每主机状态归一**：每台 Host 的配置与运行时状态（快照、探活代际/待处理/失败退避、流跟踪、workspace baseline、兼容/归档诊断）由 `lib/host-state.js` 的每主机状态记录统一持有；`lib/peers.js` 只做编排与对外门面。
+- **客户端半模块化**：`lib/client.js` 只做 chunk 装配与生命周期协调；业务按 `client.core/federation/control/bindings/ui/compat` 归属拆分，chunk 工厂无顶层副作用、依赖单向、状态单一归属（见 `docs/架构.md` §2.4、`docs/插件开发规范.md` §4.1）。
 - **各 Host 独立并发与退避**。单台失败不得让 `/state` 整体失败，也不得影响其他 Host。
 
 ## 环境
@@ -94,11 +95,18 @@ lib/host-state.js 每主机状态记录：配置、快照、探活代际/待处�
 lib/probe.js     探活状态机与退避
 lib/peers.js     每 Host 状态的调度编排、缓存协作与公开门面（状态归属见 `lib/host-state.js`）
 lib/codes.js     错误码，前后端共用
-lib/client.js    客户端半：官方 store 投影 + 联邦写操作代理 + 远端会话 binding + settings.section
+lib/client.js    客户端半协调器/__ModuleLoader__ 入口：装配 chunk、依赖与生命周期
+lib/client.core.js       客户端共享基础：身份/常量/i18n/传输/纯函数
+lib/client.federation.js /state feed、主机状态、联邦快照/投影、工作区分组
+lib/client.control.js    阅读/完成状态、远端状态覆盖、控制桥与帧
+lib/client.bindings.js   远端 binding、会话槽位、联邦写操作
+lib/client.ui.js         样式、目录/工作区选择器、设置页与代理 UI
+lib/client.compat.js     官方 service/模型目录/浏览器兼容补丁
 test/            node:test 单测
 docs/            开发文档（需求基线、架构、插件规范、发布流程、远端终端），随仓库跟踪
 ```
 
+客户端 chunks 是第三阶段目标布局，文件名与 loader 契约见 `docs/插件开发规范.md` §4.1，状态归属见 `docs/架构.md` §2.4。
 新增文件前先想归属；`lib/index.js` 只做装配，不堆业务。
 
 ## dsh 插件契约
@@ -116,8 +124,11 @@ docs/            开发文档（需求基线、架构、插件规范、发布流
 3. `/api` 不是 REST：`POST /api/<namespace>/<method>` + `{ args }`，流式走 WS `/api/remote.mux`。
    插件自己的双工通道用 `ctx.webServer.registerUpgrade`（已核实，证据见本机 `@deepseek-ai/dsh` 包的 `lib/*.js`）；
    反向方向本插件是 WS 服务端，服务端帧**不得加掩码**。
-4. 客户端半必须是 `window.__ModuleLoader__.load({ id, factory(require) })`，**不能出现 `import`/`export`**；
-   `react`、`react-dom`、`@deepseek-ai/dsh-client-ui-primitives` 是 baseline external，禁止打包进自己的 bundle。
+4. 客户端半走 `window.__ModuleLoader__.load({ id, chunk?, deps?, factory(require) })`，**不能出现 `import`/`export`**：
+   入口 `lib/client.js` 只声明 `deps` 并同步 `require('./client.x.js')` 装配；chunks 与入口同在 `lib/`，
+   文件名匹配 `client.[A-Za-z0-9][A-Za-z0-9._-]*.js`。chunk 工厂只在 `lib/` 内定义并返回 API，无顶层副作用，
+   依赖与生命周期由入口接线。
+   `react`、`react-dom`、`@deepseek-ai/dsh-client-ui-primitives` 是 baseline external，继续 `require('react')` 等，禁止打包进自己的 bundle。
 5. 宿主半依赖用静态 `export const inject = [...]`，不要手动等 service。
 6. 客户端半 patch `sessions.retain` / `retainScope` 前先核实本机
    `@deepseek-ai/*` 客户端包里的实现：`retainScope` 是
@@ -141,7 +152,7 @@ docs/            开发文档（需求基线、架构、插件规范、发布流
    只放行这两个方法且 `edit` 必须带本机快照里的 `sessionId`（见插件规范 §13.27）。
 9. 远端 `$events`（0.3.0-rc.1 实测）：新的 answer 客户端连上时，远端网关会把所有
    pending 的 waterfall 事件重投一遍；官方客户端在事件流代际结束时 abort 全部 active
-   控制器。插件浏览器侧 `openEvents`（`lib/client.js` 的 `startControlBridge`）因此按连接
+   控制器。插件浏览器侧 `openEvents`（`lib/client.control.js` 的 `startControlBridge`）因此按连接
    代际处理：`ready` 拿到 `clientId` 前的 waterfall 不派发；同一代际内按
    `hostId:eventId` 去重；事件流 `close` 时 abort 本代际仍未完成的 `dispatchWaterfall`。
    否则匿名提问卡（rc.1 旧版 `ask_user_question` 请求没有 `wait`/`callId`）每次重连多一张、
