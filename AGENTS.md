@@ -14,7 +14,8 @@
 - **本机数据不另拉一份**：本机行来自官方 store 本身，远端行只在读路径合并，避免同一会话两行。
 - **浏览器不直连远端**。跨机数据请求都由宿主半发起（远端 cookie 是 host-only + `SameSite=Strict`，浏览器跨 origin 拿不到）；唯一例外是「在浏览器中打开」：宿主半拼好带令牌的远端 URL 交给本机浏览器，令牌不出现在 API 响应里。
 - **远端只提供数据，不提供 UI**。不加载远端插件 bundle，不把远端 slot 接进来。
-- **虚拟 ID 才是主键**：`multihost:<hostId>:<kind>:<rawId>`。裸 `workspaceId`/`sessionId` 在不同 Host 间会撞。
+- **虚拟 ID 才是主键**：`multihost:<hostId>:<kind>:<rawId>`，会话为 `multihost:<hostId>:sess:<rawId>`。浏览器联邦层用虚拟 id 隔离会话身份，只在发往远端的协议边界还原裸 id、收到远端数据时再转回虚拟 id；裸 `workspaceId`/`sessionId` 在不同 Host 间会撞。
+- **每主机状态归一（第二阶段目标）**：每台 Host 的配置与运行时状态（快照、探活代际/待处理/失败退避、流跟踪、workspace baseline、兼容/归档诊断）由 `lib/host-state.js` 的每主机状态记录统一持有；`lib/peers.js` 只做编排与对外门面。
 - **各 Host 独立并发与退避**。单台失败不得让 `/state` 整体失败，也不得影响其他 Host。
 
 ## 环境
@@ -89,8 +90,9 @@ lib/follow.js    session/follow 单向 WS 桥（计划预览的 opening snapshot
 lib/jobs.js      job/list + job/follow 单向 WS 桥（后台任务名册/输出，只读）
 lib/forge.js     forgePanel/follow 单向 WS 桥（会话面板「环境」卡片：分支/工作树/变更请求）
 lib/terminal.js  远端终端 WS 代理：浏览器 ↔ 本机 ↔ 远端 mux，端点白名单 + 帧转发
+lib/host-state.js 每主机状态记录（第二阶段目标）：配置、快照、探活代际/待处理/失败退避、流、workspace baseline、兼容/归档诊断
 lib/probe.js     探活状态机与退避
-lib/peers.js     每 Host 的快照编排、调度与缓存
+lib/peers.js     每 Host 状态的调度编排、缓存协作与公开门面（状态归属见 `lib/host-state.js`）
 lib/codes.js     错误码，前后端共用
 lib/client.js    客户端半：官方 store 投影 + 联邦写操作代理 + 远端会话 binding + settings.section
 test/            node:test 单测
