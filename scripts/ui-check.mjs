@@ -1861,10 +1861,10 @@ try {
     problems.push('设置页找不到「远程主机」内容（.dshp-set 未渲染）')
   } else {
     // 状态徽标只用固定文案：离线一律叫「离线」（验收反馈：不该出现「连不上」）
-    const STATE_LABELS = new Set(['在线', '离线', '需要令牌', '证书不受信', '不是 dsh', '版本不兼容', '超时', '已停用'])
+    const STATE_LABELS = new Set(['在线', '离线', '需要令牌', '证书不受信', '端口被占用', '不是 dsh', '版本不兼容', '超时', '已停用'])
     for (const host of settingsPage.hosts ?? []) {
       if (host.status && !STATE_LABELS.has(host.status)) {
-        problems.push(`主机「${host.name}」的状态文案是「${host.status}」，不在 在线/离线/需要令牌/证书不受信/不是 dsh/版本不兼容/超时/已停用 之内`)
+        problems.push(`主机「${host.name}」的状态文案是「${host.status}」，不在 在线/离线/需要令牌/证书不受信/端口被占用/不是 dsh/版本不兼容/超时/已停用 之内`)
       }
     }
     if (settingsPage.hasSidebarHeading) problems.push('设置页仍出现「侧栏 / 按主机分组 / 收起全部远端工作区」字样（应整体移除）')
