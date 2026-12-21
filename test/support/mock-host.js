@@ -168,7 +168,7 @@ export async function createMockHost(options = {}) {
       if (handled) return
     }
 
-    // 1) 探活页面：必须带 dsh 标记，否则 probePage 判定 not-dsh
+    // 1) 探活页面：必须带 dsh 标记，否则 probePage 判定端口被占用
     if (req.method === 'GET' && url.pathname === '/') {
       const body = options.pageBody ?? '<!doctype html><title>dsh</title><div>dsh web</div>'
       res.writeHead(200, {

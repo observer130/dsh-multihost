@@ -140,7 +140,7 @@ test('兼容探测：models/catalog 缺失时探活成功但带 compatError', as
   assert.equal(goodResult.compatError, null)
 })
 
-test('错误分类：非 dsh / 403 / 未知端点 / 结构缺失', async (t) => {
+test('错误分类：端口被占用 / 403 / 未知端点 / 结构缺失', async (t) => {
   const notDsh = await createMockHost({ pageBody: '{"hello":1}', pageType: 'application/json' })
   const forbidden = await createMockHost({ rejectApi: true })
   const missingItems = await createMockHost({ listValue: {} })
@@ -148,7 +148,8 @@ test('错误分类：非 dsh / 403 / 未知端点 / 结构缺失', async (t) => 
 
   const notDshResult = await probeHost(notDsh.host(), { timeoutMs: 3000 })
   assert.equal(notDshResult.ok, false)
-  assert.equal(notDshResult.code, 'not-dsh')
+  assert.equal(notDshResult.code, 'port-in-use')
+  assert.equal(notDshResult.status, 'port-in-use')
 
   const forbiddenResult = await probeHost(forbidden.host(), { timeoutMs: 3000 })
   assert.equal(forbiddenResult.ok, false)
@@ -176,7 +177,27 @@ test('错误分类：非 dsh / 403 / 未知端点 / 结构缺失', async (t) => 
 
   const page = await probePage(notDsh.host(), { timeoutMs: 3000 })
   assert.equal(page.ok, false)
-  assert.equal(page.code, 'not-dsh')
+  assert.equal(page.code, 'port-in-use')
+})
+
+test('页面探测：端口上的非 dsh 服务（JSON / HTML / 裸 401）都归为端口被占用', async (t) => {
+  const json = await createMockHost({ pageBody: '{"status":"ok"}', pageType: 'application/json' })
+  const html = await createMockHost({ pageBody: '<html><body>another app</body></html>', pageType: 'text/html' })
+  const bare401 = await createMockHost({
+    handle: async ({ req, res, url }) => {
+      if (req.method !== 'GET' || url.pathname !== '/') return false
+      res.writeHead(401, { 'content-type': 'text/plain' }).end('unauthorized')
+      return true
+    },
+  })
+  t.after(() => Promise.all([json.close(), html.close(), bare401.close()]))
+
+  for (const mock of [json, html, bare401]) {
+    const result = await probeHost(mock.host(), { timeoutMs: 3000 })
+    assert.equal(result.ok, false)
+    assert.equal(result.code, 'port-in-use')
+    assert.equal(result.status, 'port-in-use')
+  }
 })
 
 test('令牌无效：401 落到 auth-required，不误报网络错误', async (t) => {
