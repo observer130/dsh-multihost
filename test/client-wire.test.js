@@ -58,9 +58,10 @@ test('子代理历史与只读流按嵌套地址改投，父子跨机时不发�
   const { calls, local, sockets, sessions, invoke } = fixture()
   const address = { kind: 'subagent', parentSessionId: 'multihost:a:sess:p', childSessionId: 'multihost:a:sess:c', mode: 'one-shot' }
   sessions.set(address.childSessionId, { __multihostHostId: 'a' })
+  // 0.4.0：session/events 直接转发，请求里的嵌套地址在发包前还原裸 ID。
   assert.equal((await invoke('events', address)).ok, true)
-  assert.equal(calls[0].args.request.sessionId, 'c')
-  assert.deepEqual(calls[1].args.request.address, { ...address, parentSessionId: 'p', childSessionId: 'c' })
+  assert.equal(calls.length, 1)
+  assert.deepEqual(calls[0].args.request.address, { ...address, parentSessionId: 'p', childSessionId: 'c' })
   assert.ok(calls.every(call => call.path.endsWith('/hosts/a/rpc')))
   const stream = invoke('follow', address)
   stream[Symbol.asyncIterator]()
@@ -68,14 +69,16 @@ test('子代理历史与只读流按嵌套地址改投，父子跨机时不发�
   stream.dispose()
   const mixed = { ...address, parentSessionId: 'multihost:b:sess:p' }
   assert.equal((await invoke('events', mixed)).ok, false)
-  assert.equal((await invoke('page', mixed)).ok, false)
   assert.throws(() => invoke('follow', mixed), /another host/)
-  assert.equal(calls.length, 2)
+  assert.equal(calls.length, 1)
   assert.equal(sockets.length, 1)
   assert.equal(local.length, 0)
   sessions.delete(address.childSessionId)
   sessions.set(address.parentSessionId, { __multihostHostId: 'a' })
-  assert.equal((await invoke('page', address)).ok, true)
-  invoke('page', { kind: 'session', sessionId: 'c' })
+  // 子会话没有 binding 时仍可按父会话归属改投。
+  assert.equal((await invoke('events', address)).ok, true)
+  assert.equal(calls.length, 2)
+  // 完全没有归属的会话调用回到本机原实现。
+  await invoke('events', { kind: 'session', sessionId: 'c' })
   assert.equal(local.length, 1)
 })
