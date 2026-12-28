@@ -23,7 +23,7 @@
 
 | 项 | 值 |
 | --- | --- |
-| 宿主 | DSH Desktop（插件也支持 `dsh web`）。实际版本用下文的 runtime `bin.js --version` 现查；兼容范围只在 `package.json` 的 `engines.dsh`（`>=0.3.0-0 <0.4.0-0`）声明。 |
+| 宿主 | DSH Desktop（插件也支持 `dsh web`）。实际版本用下文的 runtime `bin.js --version` 现查；兼容范围只在 `package.json` 的 `engines.dsh`（`>=0.4.0-0`）声明。 |
 | 自带运行时 | `$DSH_APP/../runtime`（Node 与 pnpm 随桌面版提供，具体版本现查；`DSH_APP` 指向 DSH Desktop 的 `resources/app`） |
 | profile | `~/.dsh/profiles/desktop`，**由 Electron 独占**，CLI 无法管理 |
 | 限制 | 不要从 agent shell 直接起 dsh 进程；部分环境会限制内存，自检用隔离实例的受控后台 job |
@@ -74,17 +74,19 @@ lib/index.js     宿主半入口：config 校验、路由装配、生命周期
 lib/config.js    注册表与缓存读写（0600、原子替换）
 lib/guard.js     回环 + 同源栅栏（回环地址、Host、Origin、Sec-Fetch-Site、自定义头）
 lib/identity.js  origin 归一化、hostId、虚拟 ID、远端 id 清洗、cwd → 工作区
-lib/assets.js    远端会话级路由白名单（交付物卡片的 changes.summary / changes.diff / changes.open）
+lib/assets.js    远端会话级路由白名单（交付物卡片的 changes.summary / changes.diff / changes.open，以及 0.4.0 的 present.open）
 lib/events.js    $events 转发桥（审批/提问的 waterfall；emit 帧不转发）
 lib/open.js      本机打开器：远端 cwd → VS Code Remote-SSH URI（路径白名单）、远端 Web 地址 → 系统浏览器
 lib/catalog.js   远端模型目录读取与缓存（models/catalog，旧端点回退）
-lib/reading.js   远端 reading records：从 session/page 的 turn/end 推导已读/未读
+lib/reading.js   远端 reading records：从 session/events 的 turn/end 推导已读/未读
 lib/remote.js    令牌换 cookie、RPC 信封、session/list、分页、错误分类
 lib/rpc.js       远端 RPC 白名单（/hosts/<id>/rpc 只放行这张表）
 lib/timeline.js  时间线写通道转发（/hosts/<id>/timeline → 远端 /timeline/edit|locale）
 lib/stream.js    Remote 流通道：workspace/follow 归档集、workspaceFiles/changes（SSE）、
                  双工 terminal/attach（send/close）、session/control 控制流、session/follow 历史流
 lib/bridge.js    只读 WS 桥公共实现：握手/guard/帧上限/ping-pong/关闭收尾
+lib/readonly.js  0.4.0 只读流白名单桥（/api/stream）：worktreeUi/follow、terminal/watch、
+                 userQuestions/attachWait|watchTimeout、session/searchStream
 lib/ws.js        WS 服务端握手校验（升级头/版本/key）与拒绝响应，七条 upgrade 路由共用
 lib/control.js   session/control + sessionStatus/follow 只读 WS 桥（投影/已读状态）
 lib/follow.js    session/follow 单向 WS 桥（计划预览的 opening snapshot）
@@ -119,7 +121,7 @@ docs/            开发文档（需求基线、架构、插件规范、发布流
    ⚠️ 不要退回自绘树：会丢官方菜单/拖拽/未读/派生面板，且每次宿主升级都要返工。
 2. **宿主给路由兜了第一层鉴权**：`ctx.webServer.register` / `registerUpgrade`
    默认 `auth:'required'`（Host/Origin 栅栏 403 + 浏览器 cookie 401/503），匿名路由须显式
-   `auth:'anonymous'`（本项目只有 `/dsh-multihost/api/health`）。`engines.dsh` 已限定 0.3.0+，本项目所有
+   `auth:'anonymous'`（本项目只有 `/dsh-multihost/api/health`）。`engines.dsh` 已限定 0.4.0+，本项目所有
    数据路由/升级都显式写 `auth:'required'`；同源/回环 guard 仍然自己写，作为第二层防御。
 3. `/api` 不是 REST：`POST /api/<namespace>/<method>` + `{ args }`，流式走 WS `/api/remote.mux`。
    插件自己的双工通道用 `ctx.webServer.registerUpgrade`（已核实，证据见本机 `@deepseek-ai/dsh` 包的 `lib/*.js`）；
@@ -157,6 +159,46 @@ docs/            开发文档（需求基线、架构、插件规范、发布流
    `hostId:eventId` 去重；事件流 `close` 时 abort 本代际仍未完成的 `dispatchWaterfall`。
    否则匿名提问卡（rc.1 旧版 `ask_user_question` 请求没有 `wait`/`callId`）每次重连多一张、
    旧卡永不回收，提交最新卡后 `PendingInteractionDomain` 回退显示旧卡（对话框不消失）。
+
+10. 0.4.0 移除了 `session/page`：会话历史读 `session/events`（unary，`SessionPageRequest` →
+    `{records, hasMore, cursor}`）；`session/projections` 返回联合形状
+    `{kind:'sequenced', asOfSeq, values}` / `{kind:'migration-required', values}` / `null`，
+    只有 `sequenced` 能拿 `asOfSeq` 对齐 cut。官方重新开始使用 `session/follow` 的
+    `activate/assistantStream/maxMessages/turnWindow`，桥必须原样转发。
+11. 0.4.0 工作区拥有默认环境：`workspace/follow` 的 baseline 带 `environments`，
+    `WorkspaceView` 带 `defaultEnvironmentId`/`updatedAt`；客户端 `IWorkspaces` 新增
+    `environments`、`unavailableDirectories`、`updateEnvironment`、`checkResources`。
+    目录流座位有四个（新增 `workspace.dialogs.directoryFlow`，编辑工作区对话框的
+    「添加文件夹」；空着时不显示按钮）；工作区菜单 action 是 `workspace.edit`，
+    编辑对话框的错误按 `WorkspaceCommandError.rpcError.code` 分支
+    （`workspace/environment-resources-invalid` / `workspace/environment-not-found`）。
+    插件把远端默认环境以虚拟 `multihost:<hostId>:env:<rawEnvId>` 并进这些可观察源，
+    并代理 `workspace/updateEnvironment`（用户点保存）与只读 `workspace/checkResources`。
+12. 0.4.0 的六个 `workspaceFiles` RPC 全部改为
+    `(sessionId, WorkspaceLocation {path, hostId?}, ...)`，wire 第一参仍叫
+    `workspaceFileScopeId`；`location.hostId` 是远端 Host 内部的执行主机 ID，不是 multihost
+    peer hostId，不能还原或改写。`workspaceFiles/changes` 的 SSE 参数同样带 `location`；
+    `readBytes` 仍是 multipart 附件（`data` 字段）。
+    0.4.0 新增 `/api/present.open?sessionId=&seq=&index=`（GET 列应用、POST 在 Host 打开）
+    与无会话的 `/api/present.host`；插件只按已有 `changes.open` 白名单方式代理
+    `present.open`（用户显式点击），`present.host` 仍反映本机能力。
+13. 0.4.0 的官方工作树 UI（`dsh-client-ui-worktree`）用 `worktreeUi/*` RPC：
+    `follow` 是只读流，其余为 unary（`requestWorktree/cancelWorktree/stopCreation/
+    retryWorktree/restoreWorktree/continueInProject/revisit/worktreeBases/worktreeCleanup`）；
+    新会话选项与创建卡片、会话行悬浮卡（`projectionValues.sessionWorktree`）都靠它。
+    0.4.0 新增只读流 `terminal/watch`、`userQuestions/attachWait`、`userQuestions/watchTimeout`
+    （后两者的 wire 归属参数是 `agentId`），以及 `userQuestions/holdTimeout` unary；
+    `session/searchStream` 是流式会话内容搜索，请求无 sessionId，插件把本机与在线远端的
+    同一流合并后再发一个聚合 `done`。这些只读流统一走 `/api/stream` 的严格白名单桥。
+14. 0.4.0 的合成 Session 面要补齐 `ISession` 新方法 `workingDirectory()`、
+    `executionWorkingDirectory()`、`resumeQueue()`（`session/resumeQueue` unary）；
+    `beginSubmission` 的 `onAccept` 在 Host 接受 prompt 时恰好调用一次（收据或 Inbox 行先到），
+    `SessionSnapshot` 可带 `cwd`。会话列表行要保留 `projections.values` 作为
+    `projectionValues`（不只子代理行），否则未打开远端会话的 `sessionWorktree` 悬浮行和
+    模式标签读不到投影。
+15. 0.4.0 的 Cordis 关联服务键名改为 `:`（`uiSession:sessionStatus`、`remote:<namespace>`、
+    `connection:authentication`）；属性访问仍是 `ctx.uiSession.sessionStatus`。当前运行时
+    仍兼容旧 `.` 键但会在破坏性发布移除，插件已改用 `:`。
 
 写任何 dsh API 之前，先在本机 `@deepseek-ai/*` 包的 `README.zh.md` 或 `lib/*.js` 里核实，别凭记忆。
 
@@ -268,4 +310,10 @@ node scripts/panel-check.mjs        # 派生面板：远端文档预览 + 自动
     名册与输出（`job/list` / `job/follow`）是只读流，走 `lib/jobs.js`。
   - 时间线编辑：用户在时间线面板亲手操作（任务勾选/暂停继续/标注/导入导出/删除/优先级），
     经 `/hosts/<id>/timeline` 转发远端 `/timeline/edit`；`locale` 只同步浏览器语言。
+  - 工作区目录编辑：用户在工作区编辑对话框亲手保存目录列表，经 `/hosts/<id>/rpc` 的
+    `workspace/updateEnvironment` 转发（只读 `checkResources` 只用于告警）。
+  - 工作树动作：用户在新会话页勾选/改基准/取消/重试/恢复/在项目目录继续，经
+    `worktreeUi/*` 转发；没有后台自动工作树创建。
+  - 声明文件打开：用户在声明文件卡片上亲手点开，经 `/dsh-multihost/api/asset` 代理
+    `present.open`（与 `changes.open` 同口径，只做用户显式动作）。
 - 自动化任务只显示本机任务：不代理 `schedule/*`，不展示、改期或删除远端定时任务。

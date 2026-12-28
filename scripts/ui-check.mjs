@@ -1264,7 +1264,7 @@ try {
     }
   }
 
-  // ---- 7) 计划预览：远端 session/follow 的 opening snapshot + session/page ----
+  // ---- 7) 计划预览：远端 session/events 读历史页（opening snapshot 兼容路径仍在） ----
   // 用远端已归档的「计划桥测试」会话：先解档 → 点开 → 点计划卡片 → 右侧栏应出现全文。
   // 只读远端历史，唯一的写入是解档/回档这条测试会话（与新建会话同级）。
   if (!QUICK) {

@@ -228,6 +228,7 @@ test('白名单里的每个端点都要有明确归属（回写 or 已知无需�
     'workspace/create',
     'workspace/insertBefore',
     'workspace/insertSessionBefore',
+    'workspace/updateEnvironment',
   ])
   // 明确不需要回写的：内容类（走会话绑定）与只读端点
   const byDesign = new Set([
@@ -251,9 +252,28 @@ test('白名单里的每个端点都要有明确归属（回写 or 已知无需�
     'sessionStatus/mark',
     // 会话投影：只读，供子代理目录 / plan 状态使用
     'session/projections',
-    // 会话历史翻页：只读，结果只进右侧栏计划页签
-    'session/page',
+    // 会话历史页：只读，结果只进右侧栏计划页签 / 会话正文
+    'session/events',
+    // 队列恢复：结果由会话轮询/投影反映
+    'session/resumeQueue',
     'session/attachment',
+    // 0.4.0 工作区文件夹可用性检查：只读，结果只影响编辑对话框/会话面板的告警
+    'workspace/checkResources',
+    // 0.4.0 文件面板搜索：只读，结果只进文件面板
+    'workspaceFiles/search',
+    // 定时提问保持倒计时：状态经 userQuestions 投影/流刷新
+    'userQuestions/holdTimeout',
+    // 0.4.0 工作树 UI：状态经 worktreeUi/follow 与 sessionWorktree 投影回来，
+    // 侧栏工作区快照没有要立刻回写的字段。
+    'worktreeUi/cancelWorktree',
+    'worktreeUi/continueInProject',
+    'worktreeUi/requestWorktree',
+    'worktreeUi/restoreWorktree',
+    'worktreeUi/retryWorktree',
+    'worktreeUi/stopCreation',
+    'worktreeUi/revisit',
+    'worktreeUi/worktreeBases',
+    'worktreeUi/worktreeCleanup',
     'directoryPicker/list',
     // 上传只产生 receiptId，侧栏没有可见状态变化
     'fileUploads/upload',

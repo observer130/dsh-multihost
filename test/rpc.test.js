@@ -39,8 +39,22 @@ test('白名单放行已知端点', () => {
     'fileReferences/list', // 「@」补全
     'sessionReferenceResolver/candidates',
     'skills/list',
-    'session/page', // 只读：计划页签按 follow 的 cursor 往前翻页
+    'session/events', // 只读：会话历史页（0.4.0 移除 session/page）
+    'session/resumeQueue', // 队列恢复（用户亲手点）
     'userQuestions/answer', // 远端会话的 inbox 提问回答（用户亲手提交）
+    'userQuestions/holdTimeout', // 定时提问保持（用户手势）
+    'workspace/updateEnvironment', // 编辑工作区文件夹（用户保存）
+    'workspace/checkResources', // 只读：文件夹可用性检查
+    'workspaceFiles/search', // 只读：远端文件面板搜索
+    'worktreeUi/requestWorktree', // 0.4.0 工作树选项（用户勾选/改基准）
+    'worktreeUi/cancelWorktree',
+    'worktreeUi/stopCreation',
+    'worktreeUi/retryWorktree',
+    'worktreeUi/restoreWorktree',
+    'worktreeUi/continueInProject',
+    'worktreeUi/revisit', // 只读
+    'worktreeUi/worktreeBases', // 只读
+    'worktreeUi/worktreeCleanup', // 只读
     'messageFeedback/list', // 回复下的 👍/👎 状态（按会话读）
     'messageFeedback/put', // 用户亲手点评分才写
     'messageFeedback/delete',
@@ -54,6 +68,11 @@ test('白名单拒绝流式与未知端点', () => {
     'workspace/follow', // 流式，只走 WS mux
     'session/follow',
     'session/control',
+    'session/searchStream',
+    'worktreeUi/follow',
+    'terminal/watch',
+    'userQuestions/attachWait',
+    'userQuestions/watchTimeout',
     '$events',
     'workspace/initializeDefault',
     'directoryPicker/pick',

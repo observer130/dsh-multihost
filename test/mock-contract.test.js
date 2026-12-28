@@ -225,7 +225,7 @@ test('openRemoteStream：持续转发 ready/change，close 可收尾', async (t)
   const handle = await openRemoteStream(
     host,
     'workspaceFiles/changes',
-    { workspaceFileScopeId: 's1', path: '/work/a' },
+    { workspaceFileScopeId: 's1', location: { path: '/work/a' } },
     { onItem: (value) => items.push(value), onError: (error) => errors.push(error), timeoutMs: 3000 },
   )
   assert.ok(handle && typeof handle.close === 'function')
@@ -237,7 +237,7 @@ test('openRemoteStream：持续转发 ready/change，close 可收尾', async (t)
   assert.equal(items[2].change.version, 3)
   assert.equal(errors.length, 0)
   assert.equal(mock.calls.open.endpoint, 'workspaceFiles/changes')
-  assert.deepEqual(mock.calls.open.payload.args, { workspaceFileScopeId: 's1', path: '/work/a' })
+  assert.deepEqual(mock.calls.open.payload.args, { workspaceFileScopeId: 's1', location: { path: '/work/a' } })
   handle.close()
 })
 
