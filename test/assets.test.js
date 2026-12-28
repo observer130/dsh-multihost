@@ -3,15 +3,20 @@ import assert from 'node:assert/strict'
 
 import { ASSET_PATHS, assetMethods, readAssetTarget } from '../lib/assets.js'
 
-test('白名单只有交付物卡片的三条会话级路由', () => {
-  assert.deepEqual([...ASSET_PATHS].sort(), ['/api/changes.diff', '/api/changes.open', '/api/changes.summary'])
+test('白名单只有交付物卡片与声明文件卡片的四条会话级路由', () => {
+  assert.deepEqual([...ASSET_PATHS].sort(), [
+    '/api/changes.diff',
+    '/api/changes.open',
+    '/api/changes.summary',
+    '/api/present.open',
+  ])
 })
 
-test('只有 changes.open 放行 POST，摘要与对比只读', () => {
+test('只有 changes.open 与 present.open 放行 POST，摘要与对比只读', () => {
   assert.deepEqual(assetMethods('/api/changes.summary'), ['GET'])
   assert.deepEqual(assetMethods('/api/changes.diff'), ['GET'])
   assert.deepEqual(assetMethods('/api/changes.open'), ['GET', 'POST'])
-  assert.deepEqual(assetMethods('/api/present.open'), [])
+  assert.deepEqual(assetMethods('/api/present.open'), ['GET', 'POST'])
 })
 
 test('摘要、对比与「打开文件」的 pathname+search 原样放行', () => {
@@ -28,7 +33,7 @@ test('摘要、对比与「打开文件」的 pathname+search 原样放行', () 
 
 test('白名单之外的路径一律拒绝', () => {
   for (const raw of [
-    '/api/present.open?sessionId=session-abc&seq=12&index=0',
+    '/api/present.host',
     '/api/session/prompt',
     '/api/changes.summary.evil',
     '/dsh-multihost/api/state',

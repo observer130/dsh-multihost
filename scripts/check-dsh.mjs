@@ -72,6 +72,13 @@ function checkWorkspaces({ ClientWorkspaceModel }) {
   for (const key of ['items', 'archivedSessionIds', 'pinnedSessionIds']) {
     assert.ok(Array.isArray(snapshot[key]), `工作区快照缺少 ${key}`);
   }
+  // 0.4.0 工作区环境：IWorkspaces 的环境/文件夹可用性入口挂在 model 上。
+  for (const key of ['getEnvironments', 'getUnavailableDirectories', 'subscribeUnavailableDirectories', 'updateEnvironment', 'checkResources']) {
+    assert.equal(typeof model[key], 'function', `工作区模型缺少 ${key}`);
+  }
+  assert.ok(Array.isArray(model.getEnvironments()), 'getEnvironments 应返回数组');
+  const unavailable = model.getUnavailableDirectories();
+  assert.ok(unavailable && typeof unavailable.has === 'function' && typeof unavailable[Symbol.iterator] === 'function', 'getUnavailableDirectories 应返回集合');
   const original = model.buildSnapshot;
   model.buildSnapshot = function () { return { ...original.call(this), probe: true }; };
   model.invalidate();

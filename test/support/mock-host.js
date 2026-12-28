@@ -84,6 +84,7 @@ export function sessionItem({ id = 's1', title = '会话', cwd = '/work/a', upda
  * @param {string} [options.token] 合法启动令牌。
  * @param {Array<object>} [options.items] `session/list` 返回的 items。
  * @param {Array<object>} [options.workspaces] baseline 的注册工作区。
+ * @param {Array<object>} [options.environments] baseline 的工作区环境（0.4.0）。
  * @param {string[]} [options.archivedSessionIds]
  * @param {string[]} [options.pinnedSessionIds]
  * @param {number} [options.asOfSeq] `session/projections` 的 asOfSeq，默认 120。
@@ -280,17 +281,29 @@ export async function createMockHost(options = {}) {
 
       if (endpoint === 'session/projections') {
         const sessionId = args?.request?.sessionId
+        // 0.4.0 的联合返回；可选项模拟迁移中（无 asOfSeq）与缺失。
+        if (options.projectionsMode === 'migration') {
+          sendJson(res, 200, {
+            result: { ok: true, value: { kind: 'migration-required', values: { sessionId, title: '远端会话' } } },
+          })
+          return
+        }
+        if (options.projectionsMode === 'null') {
+          sendJson(res, 200, { result: { ok: true, value: null } })
+          return
+        }
         sendJson(res, 200, {
-          result: { ok: true, value: { asOfSeq, values: { sessionId, title: '远端会话' } } },
+          result: { ok: true, value: { kind: 'sequenced', asOfSeq, values: { sessionId, title: '远端会话' } } },
         })
         return
       }
 
-      if (endpoint === 'session/page') {
+      if (endpoint === 'session/events') {
         const request = args?.request ?? {}
         calls.pages.push(request)
         const all = recordsFor(request?.address?.sessionId ?? 's1')
-        const through = Number.isFinite(request.throughSeq) ? request.throughSeq : Number.MAX_SAFE_INTEGER
+        const hasThrough = Number.isFinite(request.throughSeq)
+        const through = hasThrough ? request.throughSeq : Number.MAX_SAFE_INTEGER
         const before = Number.isFinite(request.beforeSeq) ? request.beforeSeq : Number.MAX_SAFE_INTEGER
         const limit = Number.isFinite(request.maxMessages) ? request.maxMessages : 200
         const eligible = all.filter((record) => {
@@ -300,7 +313,10 @@ export async function createMockHost(options = {}) {
         const records = eligible.slice(-limit)
         const first = Number(records[0]?.event?.seq ?? Infinity)
         const hasMore = eligible.some((record) => Number(record?.event?.seq) < first)
-        sendJson(res, 200, { result: { ok: true, value: { records, hasMore } } })
+        const logEnd = Math.max(0, ...all.map((r) => Number(r?.event?.seq) || 0))
+        sendJson(res, 200, {
+          result: { ok: true, value: { records, hasMore, cursor: hasThrough ? through : logEnd } },
+        })
         return
       }
 
@@ -433,6 +449,7 @@ export async function createMockHost(options = {}) {
                 type: 'baseline',
                 value: {
                   items: workspaces,
+                  environments: options.environments ?? [],
                   archivedSessionIds: options.archivedSessionIds ?? [],
                   pinnedSessionIds: options.pinnedSessionIds ?? [],
                 },

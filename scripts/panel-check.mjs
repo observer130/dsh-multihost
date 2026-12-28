@@ -112,7 +112,7 @@ try {
             method: 'POST',
             credentials: 'same-origin',
             headers: { 'content-type': 'application/json', 'x-dsh-multihost-action': '1' },
-            body: JSON.stringify({ endpoint: 'workspaceFiles/stat', args: { workspaceFileScopeId: sessionId, path } }),
+            body: JSON.stringify({ endpoint: 'workspaceFiles/stat', args: { workspaceFileScopeId: sessionId, location: { path: file } } }),
           })
           const payload = await response.json().catch(() => null)
           return { ok: response.ok && payload?.ok === true, status: response.status }
