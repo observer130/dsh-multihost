@@ -16,7 +16,7 @@
 - **远端只提供数据，不提供 UI**。不加载远端插件 bundle，不把远端 slot 接进来。
 - **虚拟 ID 才是主键**：`multihost:<hostId>:<kind>:<rawId>`，会话为 `multihost:<hostId>:sess:<rawId>`。浏览器联邦层用虚拟 id 隔离会话身份，只在发往远端的协议边界还原裸 id、收到远端数据时再转回虚拟 id；裸 `workspaceId`/`sessionId` 在不同 Host 间会撞。
 - **每主机状态归一**：每台 Host 的配置与运行时状态（快照、探活代际/待处理/失败退避、流跟踪、workspace baseline、兼容/归档诊断）由 `lib/host-state.js` 的每主机状态记录统一持有；`lib/peers.js` 只做编排与对外门面。
-- **客户端半模块化**：`lib/client.js` 只做 chunk 装配与生命周期协调；业务按 `client.core/federation/control/bindings/ui/compat` 归属拆分，chunk 工厂无顶层副作用、依赖单向、状态单一归属（见 `docs/架构.md` §2.4、`docs/插件开发规范.md` §4.1）。
+- **客户端半模块化**：`lib/client.js` 只做 chunk 装配与生命周期协调；业务按 `client.core/federation/control/bindings/ui/proxy/compat` 归属拆分，chunk 工厂无顶层副作用、依赖单向、状态单一归属（见 `docs/架构.md` §2.4、`docs/插件开发规范.md` §4.1）。
 - **各 Host 独立并发与退避**。单台失败不得让 `/state` 整体失败，也不得影响其他 Host。
 
 ## 环境
@@ -71,25 +71,26 @@ npm pack
 
 ```
 lib/index.js     宿主半入口：config 校验、路由装配、生命周期
+lib/host-routes.js 宿主 HTTP 业务路由：会话页、资源转发、RPC/时间线、会话改名与阅读回退（请求代际校验）
 lib/config.js    注册表与缓存读写（0600、原子替换）
 lib/guard.js     回环 + 同源栅栏（回环地址、Host、Origin、Sec-Fetch-Site、自定义头）
 lib/identity.js  origin 归一化、hostId、虚拟 ID、远端 id 清洗、cwd → 工作区
-lib/assets.js    远端会话级路由白名单（交付物卡片的 changes.summary / changes.diff / changes.open，以及 0.4.0 的 present.open）
+lib/assets.js    远端会话级路由白名单（按会话寻址的 changes.summary / changes.diff / changes.open / present.open 四条 pathname 与 method 收窄）
 lib/events.js    $events 转发桥（审批/提问的 waterfall；emit 帧不转发）
 lib/open.js      本机打开器：远端 cwd → VS Code Remote-SSH URI（路径白名单）、远端 Web 地址 → 系统浏览器
-lib/catalog.js   远端模型目录读取与缓存（models/catalog，旧端点回退）
+lib/catalog.js   远端模型目录读取与缓存（models/catalog，缺端点时回退 session/modelCatalog）
 lib/reading.js   远端 reading records：从 session/events 的 turn/end 推导已读/未读
 lib/remote.js    令牌换 cookie、RPC 信封、session/list、分页、错误分类
-lib/rpc.js       远端 RPC 白名单（/hosts/<id>/rpc 只放行这张表）
+lib/rpc.js       远端 RPC 白名单（/hosts/<id>/rpc 只放行这张表；含会话扩展、agentPresets/subagents、工作区环境与文件只读）
 lib/timeline.js  时间线写通道转发（/hosts/<id>/timeline → 远端 /timeline/edit|locale）
-lib/stream.js    Remote 流通道：workspace/follow 归档集、workspaceFiles/changes（SSE）、
-                 双工 terminal/attach（send/close）、session/control 控制流、session/follow 历史流
-lib/bridge.js    只读 WS 桥公共实现：握手/guard/帧上限/ping-pong/关闭收尾
-lib/readonly.js  0.4.0 只读流白名单桥（/api/stream）：worktreeUi/follow、terminal/watch、
+lib/stream.js    Remote 流通道：workspace/follow 基线（归档/置顶/工作区/环境）、mux 帧编解码与
+                 openRemoteStream（只读桥 / 事件桥 / SSE / 双工 terminal）
+lib/bridge.js    只读 WS 桥公共实现：握手/guard/帧上限/ping-pong/关闭收尾（control/status/jobs/follow/forge 与 /stream）
+lib/readonly.js  只读流白名单桥（/api/stream）：worktreeUi/follow、terminal/watch、
                  userQuestions/attachWait|watchTimeout、session/searchStream
-lib/ws.js        WS 服务端握手校验（升级头/版本/key）与拒绝响应，七条 upgrade 路由共用
+lib/ws.js        WS 服务端握手校验（升级头/版本/key）与拒绝响应，八条 upgrade 路由共用
 lib/control.js   session/control + sessionStatus/follow 只读 WS 桥（投影/已读状态）
-lib/follow.js    session/follow 单向 WS 桥（计划预览的 opening snapshot）
+lib/follow.js    session/follow 事件流单向 WS 桥（SessionEventStream：opening snapshot + 事件帧）
 lib/jobs.js      job/list + job/follow 单向 WS 桥（后台任务名册/输出，只读）
 lib/forge.js     forgePanel/follow 单向 WS 桥（会话面板「环境」卡片：分支/工作树/变更请求）
 lib/terminal.js  远端终端 WS 代理：浏览器 ↔ 本机 ↔ 远端 mux，端点白名单 + 帧转发
@@ -101,14 +102,15 @@ lib/client.js    客户端半协调器/__ModuleLoader__ 入口：装配 chunk、
 lib/client.core.js       客户端共享基础：身份/常量/i18n/传输/纯函数
 lib/client.federation.js /state feed、主机状态、联邦快照/投影、工作区分组
 lib/client.control.js    阅读/完成状态、远端状态覆盖、控制桥与帧
-lib/client.bindings.js   远端 binding、会话槽位、联邦写操作
-lib/client.ui.js         样式、目录/工作区选择器、设置页与代理 UI
-lib/client.compat.js     官方 service/模型目录/浏览器兼容补丁
+lib/client.bindings.js   远端 binding、会话槽位、合成 Session 面（workingDirectory/executionWorkingDirectory/resumeQueue/onAccept）与联邦写操作
+lib/client.ui.js         样式、目录流四座位/工作区选择器、设置页与代理 UI
+lib/client.proxy.js      资源/VS Code/时间线代理：交付物与声明文件路由 fetch 改写、open-in-app 改写、/timeline 命名通道拦截
+lib/client.compat.js     官方 service/模型目录/浏览器兼容补丁：远端 namespace 改投（含 agentPresets/subagents）、会话保留与搜索合并、工作区环境、终端与只读流句柄
 test/            node:test 单测
 docs/            开发文档（需求基线、架构、插件规范、发布流程、远端终端），随仓库跟踪
 ```
 
-客户端 chunks 是第三阶段目标布局，文件名与 loader 契约见 `docs/插件开发规范.md` §4.1，状态归属见 `docs/架构.md` §2.4。
+客户端 chunks 的加载格式与 loader 契约见 `docs/插件开发规范.md` §4.1，状态归属见 `docs/架构.md` §2.4。
 新增文件前先想归属；`lib/index.js` 只做装配，不堆业务。
 
 ## dsh 插件契约
@@ -145,60 +147,72 @@ docs/            开发文档（需求基线、架构、插件规范、发布流
    `markDirty` + 同步 `flush()`，让官方派生缓存跟着重算。这是对官方内部形状（`_core.records`、
    `spec().scope`、`markDirty/flush`）的过渡依赖；形状变化时守卫降级，只影响远端会话的
    第三方 UI 隔离，不能阻断基础功能。上游若提供会话级可见性 API，改用它。
-8. 0.3.0 的实验性「时间线」插件（`@deepseek-ai/dsh-timeline`）读路径走 `session/control`
+8. 「时间线」插件（`@deepseek-ai/dsh-timeline`）读路径走 `session/control`
    投影（key `timeline`），无需插件适配；写路径走 **Connection 命名通道**
    `/timeline/<method>`（`connection.rpc.call('/timeline', 'edit'|'locale', payload, signal)`，
    信封 `{type:'client-request', rpcId, method, payload}`，**payload 直接放、不是 payload.args**），
    只挂在远端 Host 自己：不拦截时远端会话的编辑会打到本机 Host 并报 `session "…" not found`。
-   插件在客户端拦截 `edit`/`locale` 经 `/hosts/<id>/timeline` 转发（`lib/timeline.js`），
+   插件在客户端拦截 `edit`/`locale` 经 `/hosts/<id>/timeline` 转发
+   （客户端 `lib/client.proxy.js`，宿主 `lib/timeline.js`），
    只放行这两个方法且 `edit` 必须带本机快照里的 `sessionId`（见插件规范 §13.27）。
-9. 远端 `$events`（0.3.0-rc.1 实测）：新的 answer 客户端连上时，远端网关会把所有
-   pending 的 waterfall 事件重投一遍；官方客户端在事件流代际结束时 abort 全部 active
-   控制器。插件浏览器侧 `openEvents`（`lib/client.control.js` 的 `startControlBridge`）因此按连接
-   代际处理：`ready` 拿到 `clientId` 前的 waterfall 不派发；同一代际内按
-   `hostId:eventId` 去重；事件流 `close` 时 abort 本代际仍未完成的 `dispatchWaterfall`。
-   否则匿名提问卡（rc.1 旧版 `ask_user_question` 请求没有 `wait`/`callId`）每次重连多一张、
-   旧卡永不回收，提交最新卡后 `PendingInteractionDomain` 回退显示旧卡（对话框不消失）。
+9. 远端 `$events`：新的 answer 客户端连上时，远端网关会把所有 pending 的 waterfall
+   事件重投一遍；官方客户端在事件流代际结束时 abort 全部 active 控制器。插件浏览器侧
+   `openEvents`（`lib/client.control.js` 的 `startControlBridge`）按连接代际处理：`ready`
+   拿到 `clientId` 前的 waterfall 不派发；同一代际内按 `hostId:eventId` 去重；事件流
+   `close` 时 abort 本代际仍未完成的 `dispatchWaterfall`。否则匿名提问卡（没有
+   `wait`/`callId` 的 `ask_user_question` 请求）每次重连多一张、旧卡永不回收，提交最新卡后
+   `PendingInteractionDomain` 回退显示旧卡（对话框不消失）。
 
-10. 0.4.0 移除了 `session/page`：会话历史读 `session/events`（unary，`SessionPageRequest` →
+10. 会话历史读 `session/events`（unary，`SessionPageRequest` →
     `{records, hasMore, cursor}`）；`session/projections` 返回联合形状
     `{kind:'sequenced', asOfSeq, values}` / `{kind:'migration-required', values}` / `null`，
-    只有 `sequenced` 能拿 `asOfSeq` 对齐 cut。官方重新开始使用 `session/follow` 的
-    `activate/assistantStream/maxMessages/turnWindow`，桥必须原样转发。
-11. 0.4.0 工作区拥有默认环境：`workspace/follow` 的 baseline 带 `environments`，
-    `WorkspaceView` 带 `defaultEnvironmentId`/`updatedAt`；客户端 `IWorkspaces` 新增
+    只有 `sequenced` 能拿 `asOfSeq` 对齐 cut。`session/follow` 是官方事件流
+    （`SessionEventStream`），请求带 `activate/assistantStream/maxMessages/turnWindow`，
+    桥必须原样转发。
+11. 工作区拥有默认环境：`workspace/follow` 的 baseline 带 `environments`，
+    `WorkspaceView` 带 `defaultEnvironmentId`/`updatedAt`；客户端 `IWorkspaces` 提供
     `environments`、`unavailableDirectories`、`updateEnvironment`、`checkResources`。
-    目录流座位有四个（新增 `workspace.dialogs.directoryFlow`，编辑工作区对话框的
-    「添加文件夹」；空着时不显示按钮）；工作区菜单 action 是 `workspace.edit`，
-    编辑对话框的错误按 `WorkspaceCommandError.rpcError.code` 分支
+    目录流有四个 single 座位：`sidebar.workspaces.directoryFlow`、
+    `conversation.hero.workspace.directoryFlow`、`workspace.picker.directoryFlow`、
+    `workspace.dialogs.directoryFlow`（编辑工作区对话框的「添加文件夹」；空着时不显示
+    按钮）。工作区菜单 action 是 `workspace.edit`，编辑对话框的错误按
+    `WorkspaceCommandError.rpcError.code` 分支
     （`workspace/environment-resources-invalid` / `workspace/environment-not-found`）。
     插件把远端默认环境以虚拟 `multihost:<hostId>:env:<rawEnvId>` 并进这些可观察源，
-    并代理 `workspace/updateEnvironment`（用户点保存）与只读 `workspace/checkResources`。
-12. 0.4.0 的六个 `workspaceFiles` RPC 全部改为
-    `(sessionId, WorkspaceLocation {path, hostId?}, ...)`，wire 第一参仍叫
+    并代理 `workspace/updateEnvironment`（用户点保存）与只读 `workspace/checkResources`；
+    编辑工作区时 `editProject` 记录对话框宿主上下文，`checkResources` 对命中该工作区
+    环境路径的请求用对话框宿主，背景行检查不会覆盖它。
+12. 六个 `workspaceFiles` RPC 坐标是 `(sessionId, WorkspaceLocation {path, hostId?}, ...)`，
+    wire 第一参仍叫
     `workspaceFileScopeId`；`location.hostId` 是远端 Host 内部的执行主机 ID，不是 multihost
     peer hostId，不能还原或改写。`workspaceFiles/changes` 的 SSE 参数同样带 `location`；
     `readBytes` 仍是 multipart 附件（`data` 字段）。
-    0.4.0 新增 `/api/present.open?sessionId=&seq=&index=`（GET 列应用、POST 在 Host 打开）
-    与无会话的 `/api/present.host`；插件只按已有 `changes.open` 白名单方式代理
-    `present.open`（用户显式点击），`present.host` 仍反映本机能力。
-13. 0.4.0 的官方工作树 UI（`dsh-client-ui-worktree`）用 `worktreeUi/*` RPC：
+    `/api/present.open?sessionId=&seq=&index=`（GET 列应用、POST 在 Host 打开）与
+    `changes.open` 同口径代理；无会话的 `/api/present.host` 仍反映本机能力。
+    资产路由共四条按会话寻址的 pathname：`changes.summary`、`changes.diff`、`changes.open`、
+    `present.open`；`changes.open` 与 `present.open` 都支持 GET（列应用）与 POST（用户显式打开）。
+13. 官方工作树 UI（`dsh-client-ui-worktree`）用 `worktreeUi/*` RPC：
     `follow` 是只读流，其余为 unary（`requestWorktree/cancelWorktree/stopCreation/
     retryWorktree/restoreWorktree/continueInProject/revisit/worktreeBases/worktreeCleanup`）；
     新会话选项与创建卡片、会话行悬浮卡（`projectionValues.sessionWorktree`）都靠它。
-    0.4.0 新增只读流 `terminal/watch`、`userQuestions/attachWait`、`userQuestions/watchTimeout`
-    （后两者的 wire 归属参数是 `agentId`），以及 `userQuestions/holdTimeout` unary；
+    只读流还有 `terminal/watch`、`userQuestions/attachWait`、`userQuestions/watchTimeout`
+    （后两者的 wire 归属参数是 `agentId`），以及 unary `userQuestions/holdTimeout`；
     `session/searchStream` 是流式会话内容搜索，请求无 sessionId，插件把本机与在线远端的
-    同一流合并后再发一个聚合 `done`。这些只读流统一走 `/api/stream` 的严格白名单桥。
-14. 0.4.0 的合成 Session 面要补齐 `ISession` 新方法 `workingDirectory()`、
-    `executionWorkingDirectory()`、`resumeQueue()`（`session/resumeQueue` unary）；
-    `beginSubmission` 的 `onAccept` 在 Host 接受 prompt 时恰好调用一次（收据或 Inbox 行先到），
-    `SessionSnapshot` 可带 `cwd`。会话列表行要保留 `projections.values` 作为
+    同一流合并后再发一个聚合 `done`（`seen` 经升级后第一条 WS 文本消息补发，每来源
+    30s 独立超时且响应调用方 AbortSignal）。这些只读流统一走 `/api/stream` 的严格白名单桥；
+    远端 `{type:'end'}` 是正常结束。
+14. 合成 Session 面补齐 `ISession` 的 `workingDirectory()`、`executionWorkingDirectory()`
+    （按官方语义接受空字符串）、`resumeQueue()`（`session/resumeQueue` unary，失败还原
+    远端业务码）；`beginSubmission` 的 `onAccept` 在 Host 接受 prompt 时恰好调用一次
+    （收据或 Inbox 行先到时同步触发），队列回显延迟一帧退役；`SessionSnapshot` 可带 `cwd`，
+    `/state` 摘要同步会更新 `cwd` 与行级投影。会话列表行保留 `projections.values` 作为
     `projectionValues`（不只子代理行），否则未打开远端会话的 `sessionWorktree` 悬浮行和
     模式标签读不到投影。
-15. 0.4.0 的 Cordis 关联服务键名改为 `:`（`uiSession:sessionStatus`、`remote:<namespace>`、
-    `connection:authentication`）；属性访问仍是 `ctx.uiSession.sessionStatus`。当前运行时
-    仍兼容旧 `.` 键但会在破坏性发布移除，插件已改用 `:`。
+15. Cordis 关联服务键名用 `:`（`uiSession:sessionStatus`、`remote:<namespace>`、
+    `connection:authentication`）；属性访问仍是 `ctx.uiSession.sessionStatus`。
+16. 智能体预设：`agentPresets/list|read` 仍走本机（全局设置与查看），`composed/label/select`
+    按会话改投所属 Host（白名单放行）；`subagents/prompt` 与 `subagents/interruptByUser`
+    也按会话改投远端（白名单已放行，均由用户显式操作触发）。
 
 写任何 dsh API 之前，先在本机 `@deepseek-ai/*` 包的 `README.zh.md` 或 `lib/*.js` 里核实，别凭记忆。
 
@@ -312,6 +326,8 @@ node scripts/panel-check.mjs        # 派生面板：远端文档预览 + 自动
     经 `/hosts/<id>/timeline` 转发远端 `/timeline/edit`；`locale` 只同步浏览器语言。
   - 工作区目录编辑：用户在工作区编辑对话框亲手保存目录列表，经 `/hosts/<id>/rpc` 的
     `workspace/updateEnvironment` 转发（只读 `checkResources` 只用于告警）。
+  - 会话级显式动作：目标条带（`goals/*`）、action card 动作、子代理续聊/中断/选模型、
+    智能体预设切换、消息/会话反馈，均由用户亲手操作，按会话归属经 `/hosts/<id>/rpc` 改投远端。
   - 工作树动作：用户在新会话页勾选/改基准/取消/重试/恢复/在项目目录继续，经
     `worktreeUi/*` 转发；没有后台自动工作树创建。
   - 声明文件打开：用户在声明文件卡片上亲手点开，经 `/dsh-multihost/api/asset` 代理

@@ -2061,8 +2061,8 @@ try {
       } catch {
         /* 下面按形状不合格处理 */
       }
-      // 官方 `isChangesSummary` 的必填项（turn/cwd/files）；0.3.0 之前的旧格式摘要
-      // 可能没有 cwd（0.2.x 如此），官方客户端会按 missing 处理，卡片本来就不会渲染。
+      // 官方 `isChangesSummary` 的必填项（turn/cwd/files）；缺少 cwd 的摘要
+      // 会被官方客户端按 missing 处理，卡片本来就不会渲染。
       // 这不是转发的回归，和 HTTP 404 一样记 skipped。
       const cardShape = Boolean(
         summary
@@ -2227,7 +2227,7 @@ try {
       10000,
     ).catch(() => problems.push('「自动化任务」页没有渲染出来（§11）'))
     await sleep(1200)
-    // 夹具里的任务可能已经投递完/结束（status=ended；0.3.0 状态为 active|paused|ended），
+    // 夹具里的任务可能已经投递完/结束（状态为 ended），
     // 默认的「已开启」看不到它，点「全部」再断言——这不是插件的数据问题。
     await page.evaluate(() => {
       const all = [...document.querySelectorAll('button, [role="tab"], [role="radio"]')].find(

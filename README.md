@@ -42,10 +42,6 @@ Remote hosts are added and managed in Settings:
 2. Enter the absolute path to this repository
 3. After installation, click **Enable now**
 
-### Upgrading from dsh-peerbar
-
-The package was renamed from `dsh-peerbar` to `dsh-multihost`, and versioning restarted at 0.1.0. Plugins are indexed by package name, so an in-place upgrade is not possible: remove the old plugin on the **Plugins** page, then install this repository again. Host entries are read from `~/.dsh/dsh-peerbar.json` when the new file is absent, and saved to `~/.dsh/dsh-multihost.json` afterwards; tokens do not need to be re-entered.
-
 ## Usage
 
 1. Start dsh web on the remote host, then get its URL and access token (the string after `?token=` in the startup URL)

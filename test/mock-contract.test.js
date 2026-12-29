@@ -241,6 +241,35 @@ test('openRemoteStream：持续转发 ready/change，close 可收尾', async (t)
   handle.close()
 })
 
+test('openRemoteStream：远端正常结束只回调 onEnd，不当成错误', async (t) => {
+  const mock = await createMockHost({
+    changes: [{ kind: 'change', change: { absolutePath: '/work/a', version: 2 } }],
+    changesEnd: true,
+  })
+  t.after(() => mock.close())
+  const host = await onlineHost(mock)
+  const items = []
+  const errors = []
+  let ended = 0
+  await openRemoteStream(
+    host,
+    'workspaceFiles/changes',
+    { workspaceFileScopeId: 's1', location: { path: '/work/a' } },
+    {
+      onItem: (value) => items.push(value),
+      onError: (error) => errors.push(error),
+      onEnd: () => { ended += 1 },
+      timeoutMs: 3000,
+    },
+  )
+  const deadline = Date.now() + 2000
+  while (items.length < 2 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20))
+  while (ended === 0 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(items.length, 2)
+  assert.equal(ended, 1)
+  assert.deepEqual(errors, [])
+})
+
 test('会话级普通路由：GET/POST 都带 cookie 转发，远端状态原样带回', async (t) => {
   const seen = []
   const mock = await createMockHost({

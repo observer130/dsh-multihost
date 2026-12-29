@@ -4,11 +4,11 @@
 #   DSH_APP=/path/to/resources/app bash scripts/compat-check.sh
 #
 # 检查当前实现依赖的宿主契约是否还在：
-#   1. lib/rpc.js 白名单里的每个端点（lib/catalog.js 声明的旧端点回退除外）
+#   1. lib/rpc.js 白名单里的每个端点（lib/catalog.js 声明的异常回退端点除外）
 #   2. session/events 的分页参数（address / throughSeq / beforeSeq / maxMessages / turnWindow）
 #   3. sidebarRight.openResource（仅观测；当前实现已不依赖，缺失不算失败）
 #   4. model-selection 的 remote.models.catalog / remote.session.selectModel 与宿主 models/catalog
-#   5. 0.4.0 工作区环境、workspaceFiles 坐标、workspace.dialogs.directoryFlow 等新契约
+#   5. 工作区环境、workspaceFiles 坐标、workspace.dialogs.directoryFlow 等契约
 #   6. registerUpgrade 与 terminal/attach、terminal/retain（远端终端）
 #   7. 只读流桥端点：terminal/watch、session/searchStream、worktreeUi/follow、userQuestions 流
 #
@@ -80,8 +80,8 @@ legacy_hits = [name for name in allow if name not in host_endpoints and name in 
 if missing_endpoints:
     problems.append(f"白名单端点已不存在：{', '.join(missing_endpoints)}")
 if legacy_hits:
-    print(f"  · 旧端点回退（宿主已移除，仅异常路径兼容）：{', '.join(legacy_hits)}")
-print(f"  · 白名单端点：{len(allow)} 个，缺 {len(missing_endpoints)} 个，旧端点回退 {len(legacy_hits)} 个")
+    print(f"  · 异常回退端点（当前宿主未提供）：{', '.join(legacy_hits)}")
+print(f"  · 白名单端点：{len(allow)} 个，缺 {len(missing_endpoints)} 个，异常回退 {len(legacy_hits)} 个")
 
 # ---- 2. session/events 分页参数 ----
 page_src = package_host("dsh-api-session-controller")
@@ -94,7 +94,7 @@ else:
         if key not in page_block:
             problems.append(f"session/events 缺少参数 {key}（远端历史分页会退化）")
 if "'session/page': {" in page_src:
-    problems.append("session/page 仍存在（0.4.0 应按 session/events 迁移，契约需复核）")
+    problems.append("session/page 仍存在（历史端点不应再提供，契约需复核）")
 print("  · session/events 分页参数：检查完毕")
 
 # ---- 3. sidebarRight.openResource（仅观测；当前实现不依赖） ----
@@ -124,7 +124,7 @@ if "sidebar.workspaces.directoryFlow" not in picker_src:
     problems.append("dsh-host-directory-picker-auto 不再注入 sidebar.workspaces.directoryFlow（「添加工作区」注入链路变了）")
 print("  · sidebar.workspaces.directoryFlow：检查完毕")
 
-# ---- 5b. 0.4.0 环境 / 文件坐标 / 新流端点 ----
+# ---- 5b. 工作区环境 / 文件坐标 / 只读流端点 ----
 ws_host = package_host("dsh-api-workspace-controller")
 for endpoint in ("workspace/updateEnvironment", "workspace/checkResources"):
     if f"'{endpoint}': {{" not in ws_host:
@@ -156,7 +156,7 @@ stream_checks = (
 for pkg, endpoint, label in stream_checks:
     if f"'{endpoint}': {{" not in package_host(pkg):
         problems.append(f"{endpoint} 不存在（{label}无法代理）")
-print("  · 0.4.0 工作区环境 / workspaceFiles 坐标 / 新流端点：检查完毕")
+print("  · 工作区环境 / workspaceFiles 坐标 / 只读流端点：检查完毕")
 
 # ---- 6. 远端终端通道 ----
 webserver_src = read(os.path.join(pkgs, "dsh-host-webserver", "lib", "index.js"))

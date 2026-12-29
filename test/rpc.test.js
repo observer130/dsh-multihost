@@ -12,6 +12,9 @@ test('白名单放行已知端点', () => {
     'session/fork',
     'session/selectModel',
     'session/modelCatalog',
+    'agentPresets/composed', // 只读：会话当前组合所用的预设
+    'agentPresets/label', // 只读：会话已记录预设的显示元数据
+    'agentPresets/select', // 用户在会话里亲手切换预设
     'agentTeams/setEnabled', // 模型菜单的团队协作开关（用户亲手切换）
     'goals/get', // 远端 goal 条带：读激活状态
     'goals/edit', // 用户亲手编辑目标
@@ -20,6 +23,8 @@ test('白名单放行已知端点', () => {
     'goals/clear',
     'actionCards/act', // 「暂不需要」/卡片动作（用户亲手点）
     'subagents/selectModelByUser', // 子代理模型选择（用户亲手选）
+    'subagents/prompt', // 用户在子代理会话里发消息/续聊
+    'subagents/interruptByUser', // 用户亲手中断子代理
     'sessionFeedback/record', // 会话级反馈（用户亲手提交）
     'sessionStatus/mark', // 远端会话已读/未读（用户右键标记）
     'session/attachment', // 只读：远端消息里的图片按 attachmentId 取字节
@@ -39,14 +44,14 @@ test('白名单放行已知端点', () => {
     'fileReferences/list', // 「@」补全
     'sessionReferenceResolver/candidates',
     'skills/list',
-    'session/events', // 只读：会话历史页（0.4.0 移除 session/page）
+    'session/events', // 只读：会话历史页
     'session/resumeQueue', // 队列恢复（用户亲手点）
     'userQuestions/answer', // 远端会话的 inbox 提问回答（用户亲手提交）
     'userQuestions/holdTimeout', // 定时提问保持（用户手势）
     'workspace/updateEnvironment', // 编辑工作区文件夹（用户保存）
     'workspace/checkResources', // 只读：文件夹可用性检查
     'workspaceFiles/search', // 只读：远端文件面板搜索
-    'worktreeUi/requestWorktree', // 0.4.0 工作树选项（用户勾选/改基准）
+    'worktreeUi/requestWorktree', // 工作树选项（用户勾选/改基准）
     'worktreeUi/cancelWorktree',
     'worktreeUi/stopCreation',
     'worktreeUi/retryWorktree',
@@ -89,6 +94,9 @@ test('白名单拒绝流式与未知端点', () => {
 
 test('白名单不含读端点与危险端点', () => {
   assert.ok(!RPC_ALLOWLIST.has('session/list'))
+  // 预设名册与定义查看保持本机用途，不转发到远端
+  assert.ok(!RPC_ALLOWLIST.has('agentPresets/list'))
+  assert.ok(!RPC_ALLOWLIST.has('agentPresets/read'))
   assert.ok(!RPC_ALLOWLIST.has('workspace/follow'))
   assert.ok(!RPC_ALLOWLIST.has('settings/replace'))
   // 目录浏览只放行只读 list：pick 会弹远端桌面对话框，createDirectory 是写操作
