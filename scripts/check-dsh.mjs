@@ -72,7 +72,7 @@ function checkWorkspaces({ ClientWorkspaceModel }) {
   for (const key of ['items', 'archivedSessionIds', 'pinnedSessionIds']) {
     assert.ok(Array.isArray(snapshot[key]), `工作区快照缺少 ${key}`);
   }
-  // 0.4.0 工作区环境：IWorkspaces 的环境/文件夹可用性入口挂在 model 上。
+  // 工作区环境：IWorkspaces 的环境/文件夹可用性入口挂在 model 上。
   for (const key of ['getEnvironments', 'getUnavailableDirectories', 'subscribeUnavailableDirectories', 'updateEnvironment', 'checkResources']) {
     assert.equal(typeof model[key], 'function', `工作区模型缺少 ${key}`);
   }

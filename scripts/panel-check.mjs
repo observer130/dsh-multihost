@@ -239,7 +239,7 @@ try {
     })
     await new Promise((resolve) => setTimeout(resolve, 2500))
     // 「自动化任务」页默认只看「已开启」，夹具里的任务可能早已投递完/结束
-    // （status=ended；0.3.0 状态为 active|paused|ended），不点「全部」是看不到的；
+    // （状态为 ended），不点「全部」是看不到的；
     // 这不是插件的数据问题。
     const filter = await page.evaluate(() => {
       const all = [...document.querySelectorAll('button, [role="tab"], [role="radio"]')].find(
