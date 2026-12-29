@@ -16,7 +16,7 @@ test('engines.dsh 是范围而非钉死的版本', () => {
 })
 
 /**
- * 插件按 0.4.0-rc.1 起的宿主契约编写（session/events、Workspace 环境、
+ * 插件按 0.4.0 的宿主契约编写（session/events、Workspace 环境、
  * workspaceFiles 坐标、worktreeUi 与只读流桥）；下限接受 0.4.0 的 alpha/rc
  * 与正式版，不设上限——宿主补丁/次版本升级不该让插件在安装校验上失效。
  */

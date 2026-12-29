@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { applyEchoToWorkspaces } from '../lib/host-state.js'
 import { groupSessions, remoteSessionId } from '../lib/identity.js'
 import { buildFollowArgs } from '../lib/follow.js'
-import { buildReadonlyRequest, buildSearchRequest } from '../lib/readonly.js'
+import { applyDeferredSeen, buildReadonlyRequest, buildSearchRequest } from '../lib/readonly.js'
 import { probeHost } from '../lib/probe.js'
 import { readRawPage } from '../lib/remote.js'
 import { createMockHost, sessionItem } from './support/mock-host.js'
@@ -65,7 +65,25 @@ test('内容搜索请求：透传联合选项，seen 是裸会话 id 数组', ()
   assert.equal(buildSearchRequest(new URLSearchParams('query=x&archived=bogus')), null)
 })
 
-test('session/follow 桥保留 0.4.0 的 activate/assistantStream 等选项', () => {
+test('内容搜索 seen 可延后到 WS 消息补发', () => {
+  const request = buildReadonlyRequest(new URLSearchParams(
+    'endpoint=session/searchStream&query=hello&seen=deferred',
+  ))
+  assert.deepEqual(request, {
+    endpoint: 'session/searchStream',
+    payload: { request: { query: 'hello' } },
+    deferred: 'seen',
+  })
+  assert.deepEqual(
+    applyDeferredSeen(request, { type: 'seen', seen: ['s1', 's2'] }),
+    { endpoint: 'session/searchStream', payload: { request: { query: 'hello', seen: ['s1', 's2'] } } },
+  )
+  assert.equal(applyDeferredSeen(request, { type: 'seen', seen: ['bad,id'] }), null)
+  assert.equal(applyDeferredSeen(request, { type: 'seen', seen: 'not-an-array' }), null)
+  assert.equal(applyDeferredSeen(request, { type: 'other', seen: [] }), null)
+})
+
+test('session/follow 桥保留 activate/assistantStream 等选项', () => {
   const params = new URLSearchParams('sessionId=s1&activate=1&assistantStream=1&maxMessages=50')
   params.set('turnWindow', JSON.stringify({ minMessages: 10, minTurns: 2 }))
   assert.deepEqual(buildFollowArgs(params), {
@@ -201,7 +219,7 @@ test('本地回显：workspace/updateEnvironment 更新主目录与资源列表'
   assert.deepEqual(created[0].environment.resources, [{ kind: 'dir', path: '/work/new' }])
 })
 
-test('0.4.0 session/projections 联合返回：迁移中与缺失仍可读事件页', async (t) => {
+test('session/projections 联合返回：迁移中与缺失仍可读事件页', async (t) => {
   for (const mode of ['migration', 'null']) {
     const mock = await createMockHost({ projectionsMode: mode })
     t.after(() => mock.close())

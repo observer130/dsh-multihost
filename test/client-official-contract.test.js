@@ -260,3 +260,109 @@ test('slot 内部形状变化时停止重试，不安装残缺补丁，仍可使
   assert.deepEqual([...sessions.list.getSnapshot().ids], ['local']);
   sessions.__multihostRestore();
 });
+
+test('工作区改名返回虚拟视图，编辑对话框记录所属 Host 供目录流使用', async () => {
+  const { createBindings } = loadChunk('bindings', [])
+  const remoteView = {
+    workspaceId: 'multihost:h1:ws:ws-1',
+    path: '远端:/work/a',
+    title: '旧 · 远端',
+    sessionIds: ['multihost:h1:sess:s1'],
+    defaultEnvironmentId: 'multihost:h1:env:env-1',
+    __multihostHostId: 'h1',
+    __multihostRawWorkspaceId: 'ws-1',
+    __multihostEnvironment: {
+      environmentId: 'multihost:h1:env:env-1',
+      resources: [{ kind: 'dir', path: '/work/a' }],
+    },
+  }
+  const hostRoot = {
+    workspaceId: 'hostroot',
+    path: '远端:',
+    title: '远端',
+    sessionIds: [],
+    __multihostHostId: 'h1',
+    __multihostHostRoot: true,
+  }
+  const federated = {
+    workspaces: [remoteView, hostRoot],
+    sessions: new Map(),
+    archivedSessionIds: [],
+    pinnedSessionIds: [],
+  }
+  const hostStatus = new Map([['h1', { name: '远端' }]])
+  const restores = []
+  const workspaceFlowContext = { editHost: null, editWorkspaceId: null }
+  const bindings = createBindings({
+    federation: {
+      federated,
+      hostStatus,
+      restores,
+      refreshStateFeed: async () => ({}),
+      subscribeStateFeed: () => () => {},
+      syncFederation: () => {},
+      notifyFederatedStores: () => {},
+      showNotice: () => {},
+      isHostRootView: (view) => view?.__multihostHostRoot === true,
+    },
+    workspaceFlowContext,
+  })
+  const calls = []
+  const rpc = async (hostId, endpoint, args) => {
+    calls.push({ hostId, endpoint, args })
+    return {
+      workspace: {
+        workspaceId: 'ws-1',
+        path: '/work/a',
+        title: '新',
+        sessionIds: ['s1', 's2'],
+        defaultEnvironmentId: 'env-2',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-02T00:00:00.000Z',
+      },
+    }
+  }
+  const workspaces = { rename() {} }
+  const sessions = {}
+  const uiWorkspace = { editProject() { return 'opened' } }
+  const ctx = {
+    workspaces,
+    sessions,
+    uiWorkspace,
+    get: (name) => ({ workspaces, sessions, uiWorkspace })[name] ?? null,
+  }
+  try {
+    assert.equal(bindings.installFederatedActions(ctx, rpc), true)
+    assert.equal(uiWorkspace.editProject('local-ws'), 'opened')
+    assert.deepEqual(workspaceFlowContext, { editHost: 'local', editWorkspaceId: 'local-ws' })
+    assert.equal(uiWorkspace.editProject(remoteView.workspaceId), 'opened')
+    assert.deepEqual(workspaceFlowContext, {
+      editHost: 'h1',
+      editWorkspaceId: remoteView.workspaceId,
+    })
+
+    const renamed = await workspaces.rename(remoteView.workspaceId, '新')
+    assert.deepEqual(JSON.parse(JSON.stringify(calls[0])), {
+      hostId: 'h1',
+      endpoint: 'workspace/rename',
+      args: { request: { workspaceId: 'ws-1', title: '新' } },
+    })
+    assert.equal(renamed.workspaceId, 'multihost:h1:ws:ws-1')
+    assert.equal(renamed.path, '远端:/work/a')
+    assert.equal(renamed.title, '新 · 远端')
+    assert.deepEqual(
+      JSON.parse(JSON.stringify(renamed.sessionIds)),
+      ['multihost:h1:sess:s1', 'multihost:h1:sess:s2'],
+    )
+    assert.equal(renamed.defaultEnvironmentId, 'multihost:h1:env:env-2')
+
+    // 主机分组行不打开对话框，也不覆盖当前对话框上下文。
+    await uiWorkspace.editProject('hostroot')
+    assert.deepEqual(workspaceFlowContext, {
+      editHost: 'h1',
+      editWorkspaceId: remoteView.workspaceId,
+    })
+  } finally {
+    for (const dispose of restores.splice(0).reverse()) dispose()
+  }
+})

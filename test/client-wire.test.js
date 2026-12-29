@@ -58,7 +58,7 @@ test('子代理历史与只读流按嵌套地址改投，父子跨机时不发�
   const { calls, local, sockets, sessions, invoke } = fixture()
   const address = { kind: 'subagent', parentSessionId: 'multihost:a:sess:p', childSessionId: 'multihost:a:sess:c', mode: 'one-shot' }
   sessions.set(address.childSessionId, { __multihostHostId: 'a' })
-  // 0.4.0：session/events 直接转发，请求里的嵌套地址在发包前还原裸 ID。
+  // session/events 直接转发，请求里的嵌套地址在发包前还原裸 ID。
   assert.equal((await invoke('events', address)).ok, true)
   assert.equal(calls.length, 1)
   assert.deepEqual(calls[0].args.request.address, { ...address, parentSessionId: 'p', childSessionId: 'c' })

@@ -16,6 +16,7 @@ function loadChunks(sandbox) {
 function rpcFixture(reply) {
   const calls = []
   const sockets = []
+  const socketCloses = []
   const eventSources = []
   const sandbox = {
     URLSearchParams,
@@ -49,6 +50,7 @@ function rpcFixture(reply) {
   for (const name of [
     'commands', 'workspaceFiles', 'session', 'fileReferences', 'skills', 'sessionReferenceResolver',
     'agentTeams', 'terminal', 'userQuestions', 'messageFeedback', 'job', 'models', 'worktreeUi',
+    'subagents', 'agentPresets',
   ]) {
     const service = {
       invokeRemote(direct, scoped, callerCtx, args) {
@@ -66,7 +68,12 @@ function rpcFixture(reply) {
         return {
           openWebSocket(path) {
             sockets.push(new URL(path, 'http://localhost'))
-            return { addEventListener() {}, close() {} }
+            return {
+              addEventListener() {},
+              close() {
+                socketCloses.push(path)
+              },
+            }
           },
         }
       }
@@ -98,10 +105,10 @@ function rpcFixture(reply) {
       descriptor: { namespace, method, ...(mode ? { mode } : {}) },
     }, null, null, args)
   }
-  return { calls, sockets, eventSources, invoke, services, core }
+  return { calls, sockets, socketCloses, eventSources, invoke, services, core }
 }
 
-test('0.4 workspaceFiles 按 WorkspaceLocation 转发：list/read/stat/search/readBytes', async () => {
+test('workspaceFiles 按 WorkspaceLocation 转发：list/read/stat/search/readBytes', async () => {
   const fixture = rpcFixture((body) => {
     if (body.endpoint === 'workspaceFiles/readBytes') {
       return {
@@ -142,7 +149,7 @@ test('0.4 workspaceFiles 按 WorkspaceLocation 转发：list/read/stat/search/re
   assert.equal(Buffer.from(bytes.value.data).toString(), 'hi')
 })
 
-test('workspaceFiles/changes 与 session/follow 的查询参数带上 location 与 0.4 选项', () => {
+test('workspaceFiles/changes 与 session/follow 的查询参数带上 location 与流选项', () => {
   const fixture = rpcFixture({ ok: true, value: {} })
   const virtual = 'multihost:h_1:sess:raw-1'
   const changes = fixture.invoke(
@@ -186,7 +193,7 @@ test('workspaceFiles/changes 与 session/follow 的查询参数带上 location �
   follow.dispose()
 })
 
-test('0.4 工作树/终端/提问流按主机桥接，unary 参数按新协议改写', async () => {
+test('工作树/终端/提问流按主机桥接，unary 参数按新协议改写', async () => {
   const fixture = rpcFixture({ ok: true, value: { accepted: true } })
   const virtual = 'multihost:h_1:sess:raw-1'
   await fixture.invoke('worktreeUi', 'requestWorktree', null, virtual, 'main', 'feat/x')
@@ -279,7 +286,7 @@ test('工作区环境：远端环境并入可观察源，updateEnvironment/check
       if (body.endpoint === 'workspace/checkResources') {
         return {
           ok: true,
-          json: async () => ({ ok: true, value: { unavailable: [{ kind: 'dir', path: '/work/missing' }] } }),
+          json: async () => ({ ok: true, value: { unavailable: [{ kind: 'dir', path: '/work/a' }] } }),
         }
       }
       return { ok: true, json: async () => ({ ok: true, value: {} }) }
@@ -326,7 +333,7 @@ test('工作区环境：远端环境并入可观察源，updateEnvironment/check
     core,
     ctx,
     federation: { federated, stateFeed },
-    workspaceFlowContext: { editHost: null },
+    workspaceFlowContext: { editHost: 'h_1', editWorkspaceId: 'multihost:h_1:ws:ws-1' },
     timers: new Set(),
     onDispose() {},
     pollUntil(install) {
@@ -356,11 +363,11 @@ test('工作区环境：远端环境并入可观察源，updateEnvironment/check
     ['/work/b', '/work/c'],
   )
 
-  const ok = await workspaces.checkResources([{ kind: 'dir', path: '/work/missing' }])
+  const ok = await workspaces.checkResources([{ kind: 'dir', path: '/work/a' }])
   assert.equal(ok, true)
   assert.equal(calls[1].body.endpoint, 'workspace/checkResources')
-  assert.deepEqual(calls[1].body.args, { request: { resources: [{ kind: 'dir', path: '/work/missing' }] } })
-  assert.ok(unavailableSource.getSnapshot().has('/work/missing'))
+  assert.deepEqual(calls[1].body.args, { request: { resources: [{ kind: 'dir', path: '/work/a' }] } })
+  assert.ok(unavailableSource.getSnapshot().has('/work/a'))
 
   const localOk = await workspaces.checkResources([{ kind: 'dir', path: '/local' }])
   assert.equal(localOk, true)
@@ -422,4 +429,301 @@ test('工作区环境更新失败：包装成 WorkspaceCommandError 供编辑对
       return true
     },
   )
+})
+
+test('工作区对话框检查文件夹时优先用对话框宿主，不被本地同路径与后台检查劫持', async () => {
+  const calls = []
+  const sandbox = {
+    URLSearchParams,
+    atob,
+    btoa,
+    setTimeout: () => 1,
+    clearTimeout() {},
+    console: { info() {}, warn() {}, error() {} },
+  }
+  const { coreExports, compat } = loadChunks(sandbox)
+  const core = coreExports.createCore({
+    fetchImpl: async (path, options) => {
+      const body = JSON.parse(options.body)
+      calls.push({ path, body })
+      if (body.endpoint === 'workspace/checkResources') {
+        return { ok: true, json: async () => ({ ok: true, value: { unavailable: [] } }) }
+      }
+      return { ok: true, json: async () => ({ ok: true, value: {} }) }
+    },
+  })
+  const localEnv = { environmentId: 'local-env', resources: [{ kind: 'dir', path: '/work/a' }] }
+  const envSource = { getSnapshot: () => [localEnv], subscribe: () => () => {} }
+  const unavailableSource = { getSnapshot: () => new Set(), subscribe: () => () => {} }
+  let localChecks = 0
+  const workspaces = {
+    list: { getSnapshot: () => ({ items: [{ workspaceId: 'local-ws', path: '/work/a' }] }) },
+    environments: envSource,
+    unavailableDirectories: unavailableSource,
+    updateEnvironment: async () => {},
+    checkResources: async () => { localChecks += 1; return true },
+    model: { invalidate() {} },
+  }
+  const federated = {
+    workspaces: [
+      {
+        workspaceId: 'multihost:h_1:ws:ws-1',
+        path: 'host:/work/a',
+        __multihostHostId: 'h_1',
+        __multihostRawWorkspaceId: 'ws-1',
+        __multihostEnvironment: {
+          environmentId: 'multihost:h_1:env:env-1',
+          resources: [{ kind: 'dir', path: '/work/a' }],
+          updatedAt: '2026-01-02T00:00:00.000Z',
+        },
+      },
+    ],
+    sessions: new Map(),
+    stateFeed: { value: { hosts: [{ hostId: 'h_1', status: 'online', enabled: true }] } },
+  }
+  const workspaceFlowContext = {
+    editHost: 'h_1',
+    editWorkspaceId: 'multihost:h_1:ws:ws-1',
+  }
+  const ctx = { get: (name) => (name === 'workspaces' ? workspaces : null) }
+  compat.createCompat({
+    core,
+    ctx,
+    federation: { federated, stateFeed: federated.stateFeed },
+    workspaceFlowContext,
+    timers: new Set(),
+    onDispose() {},
+    pollUntil(install) {
+      try {
+        return install()
+      } catch {
+        return false
+      }
+    },
+  })()
+
+  // 远端工作区对话框检查远端文件夹：本机恰好有同路径，也不能走本机。
+  const ok = await workspaces.checkResources([{ kind: 'dir', path: '/work/a' }])
+  assert.equal(ok, true)
+  assert.equal(localChecks, 0, '对话框远端路径不能被本机同路径抢走')
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].body.endpoint, 'workspace/checkResources')
+  assert.deepEqual(calls[0].body.args, { request: { resources: [{ kind: 'dir', path: '/work/a' }] } })
+
+  // 对话框打开期间，其他会话/本机的后台检查仍按自己的路径走本机，且不覆盖对话框宿主。
+  const localOk = await workspaces.checkResources([{ kind: 'dir', path: '/local' }])
+  assert.equal(localOk, true)
+  assert.equal(localChecks, 1)
+  assert.equal(workspaceFlowContext.editHost, 'h_1')
+  assert.equal(workspaceFlowContext.editWorkspaceId, 'multihost:h_1:ws:ws-1')
+
+  // 对话框关闭后，同路径检查恢复本地优先。
+  workspaceFlowContext.editHost = null
+  workspaceFlowContext.editWorkspaceId = null
+  await workspaces.checkResources([{ kind: 'dir', path: '/work/a' }])
+  assert.equal(localChecks, 2)
+  assert.equal(calls.length, 1)
+})
+
+test('只读流响应调用方 AbortSignal：取消时关闭远端流，已取消则不发起', async () => {
+  const sockets = []
+  const sandbox = {
+    URLSearchParams,
+    atob,
+    btoa,
+    setTimeout: () => 1,
+    clearTimeout() {},
+    console: { info() {}, warn() {}, error() {} },
+  }
+  const { coreExports, compat } = loadChunks(sandbox)
+  const core = coreExports.createCore({
+    fetchImpl: async () => ({ ok: true, json: async () => ({ ok: true, value: {} }) }),
+  })
+  const service = {
+    invokeRemote() {
+      return 'local'
+    },
+  }
+  const services = new Map([['userQuestions', { service }]])
+  const connection = {
+    openWebSocket(path) {
+      const socket = {
+        path,
+        closed: false,
+        addEventListener() {},
+        close() {
+          this.closed = true
+        },
+      }
+      sockets.push(socket)
+      return socket
+    },
+  }
+  const ctx = {
+    remote: { namespaces: services },
+    get(name) {
+      if (name === 'remote') return ctx.remote
+      if (name === 'connection') return connection
+      return null
+    },
+  }
+  const federated = {
+    workspaces: [],
+    sessions: new Map([['multihost:h_1:sess:raw-1', { __multihostHostId: 'h_1' }]]),
+    stateFeed: { value: { hosts: [] } },
+  }
+  compat.createCompat({
+    core,
+    ctx,
+    federated,
+    timers: new Set(),
+    onDispose() {},
+    pollUntil(install) {
+      try {
+        return install()
+      } catch {
+        return false
+      }
+    },
+    workspaceFlowContext: { editHost: null, editWorkspaceId: null },
+  })()
+  const invoke = (namespace, method, ...args) =>
+    services.get(namespace).service.invokeRemote(
+      { descriptor: { namespace, method, mode: 'stream' } },
+      null,
+      null,
+      args,
+    )
+
+  const controller = new AbortController()
+  const handle = invoke('userQuestions', 'watchTimeout', 'multihost:h_1:sess:raw-1', 'timeout-1', controller.signal)
+  const iterator = handle[Symbol.asyncIterator]()
+  const pending = iterator.next()
+  assert.equal(sockets.length, 1)
+  controller.abort()
+  assert.equal((await pending).done, true)
+  assert.equal(sockets[0].closed, true)
+
+  const aborted = new AbortController()
+  aborted.abort()
+  const handle2 = invoke('userQuestions', 'watchTimeout', 'multihost:h_1:sess:raw-1', 'timeout-2', aborted.signal)
+  const next = await handle2[Symbol.asyncIterator]().next()
+  assert.equal(next.done, true)
+  assert.equal(sockets.length, 1, '已取消的 signal 不应发起远端流')
+})
+
+test('workspaceFiles/changes 缺 location.path 时首次迭代直接失败，不先发 ready', async () => {
+  const fixture = rpcFixture({ ok: true, value: {} })
+  const handle = fixture.invoke('workspaceFiles', 'changes', 'stream', 'multihost:h_1:sess:raw-1')
+  const iterator = handle[Symbol.asyncIterator]()
+  await assert.rejects(
+    () => iterator.next(),
+    (error) => {
+      assert.equal(error.code, 'multihost/bad-stream-request')
+      return true
+    },
+  )
+  assert.equal(fixture.eventSources.length, 0)
+})
+
+test('终端双工流响应 AbortSignal：已取消不保留连接，运行中取消会关闭连接', () => {
+  const fixture = rpcFixture({ ok: true, value: {} })
+  const virtual = 'multihost:h_1:sess:raw-1'
+  const already = new AbortController()
+  already.abort()
+  fixture.invoke('terminal', 'attach', 'stream', virtual, 'term-1', already.signal)
+  assert.equal(fixture.socketCloses.length, 1, '已取消的 signal 不应保留终端连接')
+
+  const live = new AbortController()
+  fixture.invoke('terminal', 'attach', 'stream', virtual, 'term-2', live.signal)
+  assert.equal(fixture.socketCloses.length, 1)
+  live.abort()
+  assert.equal(fixture.socketCloses.length, 2, '运行中取消应关闭终端连接')
+})
+
+test('agentPresets 按会话改投远端；list/read 留本机；subagents 续聊与中断走白名单', async () => {
+  const fixture = rpcFixture({ ok: true, value: { accepted: true } })
+  const virtual = 'multihost:h_1:sess:raw-1'
+  await fixture.invoke('agentPresets', 'composed', null, virtual)
+  await fixture.invoke('agentPresets', 'label', null, virtual)
+  await fixture.invoke('agentPresets', 'select', null, virtual, 'ptc')
+  await fixture.invoke('subagents', 'prompt', null, {
+    requestId: 'req-1',
+    childSessionId: virtual,
+    delivery: 'queue',
+    content: [{ type: 'text', text: '继续' }],
+  })
+  await fixture.invoke('subagents', 'interruptByUser', null, virtual)
+  const args = fixture.calls.map((call) => call.body?.args ?? call)
+  assert.deepEqual(args[0], { agentId: 'raw-1' })
+  assert.deepEqual(args[1], { agentId: 'raw-1' })
+  assert.deepEqual(args[2], { agentId: 'raw-1', agentPreset: 'ptc' })
+  assert.deepEqual(args[3], {
+    request: {
+      requestId: 'req-1',
+      childSessionId: 'raw-1',
+      delivery: 'queue',
+      content: [{ type: 'text', text: '继续' }],
+    },
+  })
+  assert.deepEqual(args[4], { childSessionId: 'raw-1' })
+
+  // 名册与详情是全局设置/查看，仍由本机服务处理。
+  assert.equal(fixture.invoke('agentPresets', 'list', null), 'local')
+  assert.equal(fixture.invoke('agentPresets', 'read', null, 'ptc'), 'local')
+})
+
+test('晚挂载的可选 namespace 仍会被补装，不落回本机服务', () => {
+  const pendingTimers = []
+  const sandbox = {
+    URLSearchParams,
+    atob,
+    btoa,
+    setTimeout: (fn) => {
+      pendingTimers.push(fn)
+      return pendingTimers.length
+    },
+    clearTimeout() {},
+    console: { info() {}, warn() {}, error() {} },
+  }
+  const { coreExports, compat } = loadChunks(sandbox)
+  const core = coreExports.createCore({
+    fetchImpl: async () => ({ ok: true, json: async () => ({ ok: true, value: {} }) }),
+  })
+  const services = new Map()
+  const addService = (name) => {
+    const service = { invokeRemote() { return 'local' } }
+    services.set(name, { service })
+    return service
+  }
+  addService('session')
+  const ctx = {
+    remote: { namespaces: services },
+    get(name) {
+      if (name === 'remote') return ctx.remote
+      return null
+    },
+  }
+  const federated = { workspaces: [], sessions: new Map(), stateFeed: { value: { hosts: [] } } }
+  compat.createCompat({
+    core,
+    ctx,
+    federation: { federated, stateFeed: federated.stateFeed },
+    timers: new Set(),
+    onDispose() {},
+    pollUntil(install) {
+      try {
+        return install()
+      } catch {
+        return false
+      }
+    },
+    workspaceFlowContext: { editHost: null, editWorkspaceId: null },
+  })()
+  assert.ok(pendingTimers.length > 0, '应安排可选 namespace 的补装')
+  const late = addService('worktreeUi')
+  const original = late.invokeRemote
+  for (const fn of pendingTimers.splice(0)) fn()
+  assert.notEqual(late.invokeRemote, original)
+  assert.equal(late.__multihostInvoker, true)
 })

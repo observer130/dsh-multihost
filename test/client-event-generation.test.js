@@ -1,7 +1,7 @@
 /**
  * 远端 `$events` 交互的生命周期（`startControlBridge` 的 `openEvents`）。
  *
- * 0.3.0-rc.1 的远端网关在新 `$events` 客户端连上时，会把所有 pending 的
+ * 远端网关在新 `$events` 客户端连上时，会把所有 pending 的
  * waterfall 事件重新投递一遍（`openRemoteEvents` → `deliverRemoteEvent`）。
  * 插件原先的事件桥有两个问题：
  *   1. 连接断开时没有中止本代际里仍在等待的 `dispatchWaterfall`（官方

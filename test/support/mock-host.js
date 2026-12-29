@@ -84,11 +84,13 @@ export function sessionItem({ id = 's1', title = '会话', cwd = '/work/a', upda
  * @param {string} [options.token] 合法启动令牌。
  * @param {Array<object>} [options.items] `session/list` 返回的 items。
  * @param {Array<object>} [options.workspaces] baseline 的注册工作区。
- * @param {Array<object>} [options.environments] baseline 的工作区环境（0.4.0）。
+ * @param {Array<object>} [options.environments] baseline 的工作区环境。
  * @param {string[]} [options.archivedSessionIds]
  * @param {string[]} [options.pinnedSessionIds]
  * @param {number} [options.asOfSeq] `session/projections` 的 asOfSeq，默认 120。
  * @param {boolean} [options.baselineError] mux 首帧改发 error 帧。
+ * @param {boolean} [options.streamEnd] 普通流首帧之后发正常结束帧 `{ type: 'end' }`。
+ * @param {boolean} [options.changesEnd] `workspaceFiles/changes` 的 change 帧之后发正常结束帧。
  * @param {boolean} [options.compatError] `models/catalog` 返回 gateway 错误。
  * @param {boolean} [options.rejectApi] `/api/*` 一律 403。
  * @param {string} [options.pageBody] `/` 的响应体，默认带 dsh 字样。
@@ -281,7 +283,7 @@ export async function createMockHost(options = {}) {
 
       if (endpoint === 'session/projections') {
         const sessionId = args?.request?.sessionId
-        // 0.4.0 的联合返回；可选项模拟迁移中（无 asOfSeq）与缺失。
+        // 联合返回；可选项模拟迁移中（无 asOfSeq）与缺失。
         if (options.projectionsMode === 'migration') {
           sendJson(res, 200, {
             result: { ok: true, value: { kind: 'migration-required', values: { sessionId, title: '远端会话' } } },
@@ -424,6 +426,16 @@ export async function createMockHost(options = {}) {
               }
             }, 30 * (index + 1))
           })
+          if (options.changesEnd === true) {
+            setTimeout(() => {
+              if (closed) return
+              try {
+                socket.write(serverFrame(0x1, JSON.stringify({ type: 'end', streamId: message.streamId })))
+              } catch {
+                /* 已断开 */
+              }
+            }, 30 * (changes.length + 1))
+          }
           continue
         }
         if (options.baselineError) {
@@ -457,6 +469,16 @@ export async function createMockHost(options = {}) {
             }),
           ),
         )
+        if (options.streamEnd === true) {
+          setTimeout(() => {
+            if (closed) return
+            try {
+              socket.write(serverFrame(0x1, JSON.stringify({ type: 'end', streamId: message.streamId })))
+            } catch {
+              /* 已断开 */
+            }
+          }, 20)
+        }
       }
     }
 

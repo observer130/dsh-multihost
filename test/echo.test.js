@@ -248,6 +248,14 @@ test('白名单里的每个端点都要有明确归属（回写 or 已知无需�
     'goals/clear',
     'actionCards/act',
     'subagents/selectModelByUser',
+    // 子代理续聊/中断：状态由会话日志、投影与子代理面板反映，不进侧栏快照。
+    'subagents/prompt',
+    'subagents/interruptByUser',
+    // Agent 预设：读取组合/显示元数据或切换会话预设，结果由会话投影与
+    // session/control 刷新，侧栏快照没有直接回写字段。
+    'agentPresets/composed',
+    'agentPresets/label',
+    'agentPresets/select',
     'sessionFeedback/record',
     'sessionStatus/mark',
     // 会话投影：只读，供子代理目录 / plan 状态使用
@@ -257,13 +265,13 @@ test('白名单里的每个端点都要有明确归属（回写 or 已知无需�
     // 队列恢复：结果由会话轮询/投影反映
     'session/resumeQueue',
     'session/attachment',
-    // 0.4.0 工作区文件夹可用性检查：只读，结果只影响编辑对话框/会话面板的告警
+    // 工作区文件夹可用性检查：只读，结果只影响编辑对话框/会话面板的告警
     'workspace/checkResources',
-    // 0.4.0 文件面板搜索：只读，结果只进文件面板
+    // 文件面板搜索：只读，结果只进文件面板
     'workspaceFiles/search',
     // 定时提问保持倒计时：状态经 userQuestions 投影/流刷新
     'userQuestions/holdTimeout',
-    // 0.4.0 工作树 UI：状态经 worktreeUi/follow 与 sessionWorktree 投影回来，
+    // 工作树 UI：状态经 worktreeUi/follow 与 sessionWorktree 投影回来，
     // 侧栏工作区快照没有要立刻回写的字段。
     'worktreeUi/cancelWorktree',
     'worktreeUi/continueInProject',

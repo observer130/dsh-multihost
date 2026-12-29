@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
 import { promises as fs } from 'node:fs'
 import test from 'node:test'
 import { CODE } from '../lib/codes.js'
@@ -94,4 +95,31 @@ test('HTTP 仅解包所属 Host 的协议地址，拒绝跨主机标识，不改
   assert.equal(routes.asset(null, id, `/api/changes.summary?sessionId=${foreign}`, 'GET').status, 400)
   assert.equal(routes.session(null, new URLSearchParams({ hostId: id, id: 's', parent: foreign })).status, 400)
   assert.equal(calls.length, 1)
+})
+
+test('浏览器断开 RPC 请求时中止远端调用且不再写响应', async t => {
+  let signal = null
+  const gate = Promise.withResolvers()
+  const { routes, id } = await setup(t, {
+    call: (_host, _endpoint, _args, options) => {
+      signal = options?.signal
+      return gate.promise
+    },
+  })
+  const res = new EventEmitter()
+  res.writableEnded = false
+  const pending = routes.post(
+    { method: 'POST', body: { endpoint: 'session/rename', args: { request: { sessionId: 's', title: 'new' } } } },
+    res,
+    [id, 'rpc'],
+  )
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.ok(signal, '远端调用应收到 AbortSignal')
+  assert.equal(signal.aborted, false)
+  res.writableEnded = false
+  res.emit('close')
+  assert.equal(signal.aborted, true)
+  gate.resolve({ ok: false, code: CODE.TIMEOUT, message: 'aborted' })
+  const outcome = await pending
+  assert.equal(outcome, undefined)
 })
