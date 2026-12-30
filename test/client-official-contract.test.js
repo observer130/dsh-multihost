@@ -20,8 +20,9 @@ function fixture() {
   const warnings = [];
   const { createBindings } = loadChunk('bindings', warnings);
   const federated = { sessions: new Map() };
+  const projections = new Map();
   const api = createBindings({
-    federated, federatedProjections: new Map(), makeSessionScope: ctx => ctx,
+    federated, federatedProjections: projections, makeSessionScope: ctx => ctx,
     markRemoteRead() {}, syncRemotePending() {}, agentTargets: new Map(),
   });
   const base = Object.freeze({
@@ -42,7 +43,7 @@ function fixture() {
     sessions.__multihostRegistry.set(sessionId, binding);
     return sessionId;
   };
-  return { ctx, sessions, api, base, register, warnings, federated };
+  return { ctx, sessions, api, base, register, warnings, federated, projections };
 }
 
 test('工作区首次刷新失败回滚，重试与重装不重复登记', () => {
@@ -206,6 +207,26 @@ test('sessions.list 只在读路径合并，快照引用稳定，重装不重复
   assert.equal(sessions.list.getSnapshot, original);
   assert.equal(sessions.list.getSnapshot(), base);
   assert.equal(sessions.__multihostRegistry, undefined);
+});
+
+test('联邦行的行级投影用实时控制投影覆盖 /state 快照', () => {
+  const { ctx, sessions, api, federated, projections } = fixture();
+  const id = 'multihost:h:sess:child';
+  const stateValues = { agentPreset: 'default', subagentTiming: { settledMs: 0 } };
+  federated.sessions.set(id, { id, projectionValues: stateValues });
+  projections.set(id, { subagentTiming: { settledMs: 12, lastTurnCompleted: true, lastTurnEndedAt: 100 } });
+  api.installRemoteSessions(ctx);
+  try {
+    const snapshot = sessions.list.getSnapshot();
+    const values = snapshot.byId[id].projectionValues;
+    assert.equal(values.agentPreset, 'default');
+    assert.equal(values.subagentTiming.settledMs, 12);
+    assert.equal(values.subagentTiming.lastTurnCompleted, true);
+    assert.equal(values.subagentTiming.lastTurnEndedAt, 100);
+    assert.equal(snapshot.projectionsBySession[id].values, projections.get(id));
+  } finally {
+    sessions.__multihostRestore();
+  }
 });
 
 test('切换主视图同步刷新两种会话 slot，保留 root，卸载撤销订阅和原型覆盖', () => {
