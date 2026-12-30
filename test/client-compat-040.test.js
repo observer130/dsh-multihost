@@ -16,6 +16,7 @@ function loadChunks(sandbox) {
 function rpcFixture(reply) {
   const calls = []
   const sockets = []
+  const socketObjects = []
   const socketCloses = []
   const eventSources = []
   const sandbox = {
@@ -68,12 +69,21 @@ function rpcFixture(reply) {
         return {
           openWebSocket(path) {
             sockets.push(new URL(path, 'http://localhost'))
-            return {
-              addEventListener() {},
+            const listeners = new Map()
+            const socket = {
+              addEventListener(type, fn) {
+                if (!listeners.has(type)) listeners.set(type, new Set())
+                listeners.get(type).add(fn)
+              },
+              emit(type, event = {}) {
+                for (const fn of [...(listeners.get(type) ?? [])]) fn(event)
+              },
               close() {
                 socketCloses.push(path)
               },
             }
+            socketObjects.push(socket)
+            return socket
           },
         }
       }
@@ -105,7 +115,7 @@ function rpcFixture(reply) {
       descriptor: { namespace, method, ...(mode ? { mode } : {}) },
     }, null, null, args)
   }
-  return { calls, sockets, socketCloses, eventSources, invoke, services, core }
+  return { calls, sockets, socketObjects, socketCloses, eventSources, invoke, services, core }
 }
 
 test('workspaceFiles 按 WorkspaceLocation 转发：list/read/stat/search/readBytes', async () => {
@@ -230,6 +240,75 @@ test('工作树/终端/提问流按主机桥接，unary 参数按新协议改写
     for (const [key, value] of Object.entries(expected)) assert.equal(params[key], value)
     handle.dispose()
   }
+})
+
+test('session/projections 返回值虚拟化目录与跨会话引用', async () => {
+  const fixture = rpcFixture((body) => {
+    if (body.endpoint === 'session/projections') {
+      return {
+        ok: true,
+        value: {
+          kind: 'sequenced',
+          asOfSeq: 7,
+          values: {
+            subagentCatalog: [
+              { id: 'child', mode: 'continuable', label: '子任务', createdAt: 1 },
+              { id: 'external-1', mode: 'external', label: '外部任务', createdAt: 2 },
+            ],
+            sideConversations: ['side-1'],
+            forkLineage: { origin: 'fork', sourceSessionId: 'origin', authoredByViewer: true, workspaceReadOnly: true },
+          },
+        },
+      }
+    }
+    return { ok: true, value: {} }
+  })
+  const result = await fixture.invoke('session', 'projections', null, { sessionId: 'multihost:h_1:sess:raw-1' })
+  assert.equal(result.ok, true)
+  assert.equal(result.value.kind, 'sequenced')
+  assert.equal(result.value.asOfSeq, 7)
+  assert.equal(result.value.values.subagentCatalog[0].id, 'multihost:h_1:sess:child')
+  assert.equal(result.value.values.subagentCatalog[1].id, 'external-1')
+  assert.deepEqual(result.value.values.sideConversations, ['multihost:h_1:sess:side-1'])
+  assert.equal(result.value.values.forkLineage.sourceSessionId, 'multihost:h_1:sess:origin')
+  assert.deepEqual(fixture.calls[0].body.args, { request: { sessionId: 'raw-1' } })
+})
+
+test('session/follow opening snapshot 的投影值虚拟化会话引用', async () => {
+  const fixture = rpcFixture({ ok: true, value: {} })
+  const stream = fixture.invoke('session', 'follow', 'stream', {
+    address: { kind: 'session', sessionId: 'multihost:h_1:sess:raw-1' },
+  })
+  const iterator = stream[Symbol.asyncIterator]()
+  const first = iterator.next()
+  const socket = fixture.socketObjects.at(-1)
+  socket.emit('message', {
+    data: JSON.stringify({
+      type: 'item',
+      value: {
+        type: 'snapshot',
+        header: { sessionId: 'raw-1' },
+        cursor: 3,
+        records: [],
+        hasMore: false,
+        projections: {
+          asOfSeq: 3,
+          values: {
+            subagentCatalog: [{ id: 'child', mode: 'continuable', label: '子任务', createdAt: 1 }],
+            sideConversations: ['side-1'],
+          },
+        },
+      },
+    }),
+  })
+  const { done, value } = await first
+  assert.equal(done, false)
+  assert.equal(value.type, 'snapshot')
+  assert.equal(value.cursor, 3)
+  assert.equal(value.projections.asOfSeq, 3)
+  assert.equal(value.projections.values.subagentCatalog[0].id, 'multihost:h_1:sess:child')
+  assert.deepEqual([...value.projections.values.sideConversations], ['multihost:h_1:sess:side-1'])
+  stream.dispose()
 })
 
 test('转发失败保留远端的业务错误码与 details', async () => {

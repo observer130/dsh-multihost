@@ -207,7 +207,11 @@ docs/            开发文档（需求基线、架构、插件规范、发布流
     （收据或 Inbox 行先到时同步触发），队列回显延迟一帧退役；`SessionSnapshot` 可带 `cwd`，
     `/state` 摘要同步会更新 `cwd` 与行级投影。会话列表行保留 `projections.values` 作为
     `projectionValues`（不只子代理行），否则未打开远端会话的 `sessionWorktree` 悬浮行和
-    模式标签读不到投影。
+    模式标签读不到投影。投影值里的跨会话引用（`subagentCatalog[].id`、`sideConversations`、
+    `forkLineage.sourceSessionId`，外部执行的目录项除外）在联邦层统一虚拟化，
+    `session/control`、`session/list`、`session/projections` 与 `session/follow` snapshot
+    都按此处理；未打开合成行的 `projectionValues` 用实时控制投影覆盖 `/state` 快照，
+    否则官方子代理面板按目录项 id 查不到摘要行，状态会一直显示未运行。
 15. Cordis 关联服务键名用 `:`（`uiSession:sessionStatus`、`remote:<namespace>`、
     `connection:authentication`）；属性访问仍是 `ctx.uiSession.sessionStatus`。
 16. 智能体预设：`agentPresets/list|read` 仍走本机（全局设置与查看），`composed/label/select`
