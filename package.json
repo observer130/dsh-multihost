@@ -1,6 +1,6 @@
 {
   "name": "dsh-multihost",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "把本机与多台远端 DeepSeek Harness 的工作区、会话集中到官方侧栏，统一浏览、点开即用。",
   "repository": {
     "type": "git",
@@ -35,11 +35,14 @@
     }
   },
   "engines": {
-    "dsh": ">=0.3.0-0 <0.4.0-0"
+    "dsh": ">=0.4.0-0"
   },
   "scripts": {
-    "check": "node --check lib/index.js && node --check lib/client.js",
-    "test": "node --test test/*.test.js"
+    "check": "for f in lib/*.js; do node --check \"$f\" || exit 1; done",
+    "test": "node --test test/*.test.js",
+    "check:pack": "node scripts/check-pack.mjs",
+    "check:dsh": "node scripts/check-dsh.mjs",
+    "quality": "npm run check && npm test && npm run check:pack"
   },
   "keywords": [
     "dsh",

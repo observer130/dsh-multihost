@@ -8,8 +8,8 @@
 #   scripts/security-check.sh http://127.0.0.1:43619 <token>               # 显式传 token
 #   DSH_MULTIHOST_TOKEN=<token> scripts/security-check.sh
 #
-# 0.2.3 起宿主 `webServer.register` 默认 auth:'required'，同源裸 curl 会先拿到
-# 401/503 而不是插件的 403。带 token 时脚本先 `GET /?token=` 换浏览器 cookie，
+# 宿主 `webServer.register` 默认 auth:'required'，同源裸 curl
+# 会先拿到 401/503 而不是插件的 403。带 token 时脚本先 `GET /?token=` 换浏览器 cookie，
 # 再用该 cookie 跑完整用例；没有 token 时只跑匿名负向断言（health/未认证拒绝/
 # 跨源拒绝），认证用例标 SKIP。
 #
@@ -59,16 +59,16 @@ fi
 # 统一成不带尾斜杠的 origin（带 `/?token=…` 传进来也能用）
 BASE="${BASE%/}"
 
-say "目标：$BASE"
+say '已选择验收目标（地址不回显）'
 
 health=$(curl -s -m 5 "$BASE/dsh-multihost/api/health" || true)
 case "$health" in
   *'"product":"dsh-multihost"'*) ok "health 返回 product（anonymous 路由）" ;;
-  *) bad "health 异常：${health:0:120}" ;;
+  *) bad 'health 异常（响应体不回显）' ;;
 esac
 
-# 判定宿主的认证面：默认 required 会先回 401/503；OPEN 分支只用于开发诊断
-# （engines.dsh 已排除 ≤0.2.2）。
+# 判定宿主的认证面：默认 required 会先回 401/503；OPEN 分支仅保留作开发诊断
+# （若宿主或反向代理放行匿名 state 时仍能跑完整用例），不是受支持版本的常态。
 OPEN=0
 AUTHED=0
 state_code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$BASE/dsh-multihost/api/state" || true)
@@ -84,7 +84,7 @@ elif [ -n "$TOKEN" ] && [ -n "$JAR" ]; then
     say "认证：token 交换失败（HTTP $code），只跑匿名断言"
   fi
 else
-  say "认证：宿主要求登录（0.2.3 起默认），未提供 token → 只跑匿名断言"
+  say "认证：宿主要求登录（默认 required），未提供 token → 只跑匿名断言"
 fi
 
 say ''
@@ -104,7 +104,7 @@ if [ "$OPEN" = "1" ] || [ "$AUTHED" = "1" ]; then
   state=$(curl -s -m 10 "${AC[@]}" "$BASE/dsh-multihost/api/state" || true)
   case "$state" in
     *'"ok":true'*) ok "state 可读" ;;
-    *) bad "state 异常：${state:0:120}" ;;
+    *) bad 'state 异常（响应体不回显）' ;;
   esac
 
   leak=0
@@ -131,7 +131,7 @@ expect_rejected() {
   case "$code" in
     403) ok "$label → 403" ;;
     401|503) ok "$label → $code（宿主认证先拒）" ;;
-    *) bad "$label → $code（期望 403；0.2.3 未认证时也接受 401/503）" ;;
+    *) bad "$label → $code（期望 403；宿主认证先拒时接受 401/503）" ;;
   esac
 }
 

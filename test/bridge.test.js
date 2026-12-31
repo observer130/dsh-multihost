@@ -5,6 +5,7 @@ import test from 'node:test'
 import { createReadonlyStreamUpgrade } from '../lib/bridge.js'
 import { createControlUpgrade } from '../lib/control.js'
 import { CODE } from '../lib/codes.js'
+import { createReadonlyStreamUpgradeForOrigin } from '../lib/readonly.js'
 import { decodeFrames, encodeFrame } from '../lib/stream.js'
 import { createMockHost } from './support/mock-host.js'
 
@@ -89,8 +90,8 @@ function messagesOf(socket) {
  * 起假远端并完成一次真实握手：`/status` 的 upgrade → 换 cookie → mux →
  * 远端 item 帧。返回的 socket 上 `emit('data')` 可模拟浏览器上行帧。
  */
-async function openBridge(t) {
-  const mock = await createMockHost()
+async function openBridge(t, options = {}) {
+  const mock = await createMockHost(options)
   // 先断浏览器侧（bridge 会据此关闭远端 mux 连接），mock.close() 才等得到；
   // 反过来 close() 等不到 upgraded socket 会一直挂住，测试报超时。
   t.after(async () => {
@@ -110,6 +111,36 @@ async function openBridge(t) {
   await waitFor(() => messagesOf(socket).length > 0, '远端 item 帧')
   return { mock, socket }
 }
+
+test('远端正常结束：浏览器收到 end 帧而不是 error', async (t) => {
+  const { socket } = await openBridge(t, { streamEnd: true })
+  await waitFor(() => messagesOf(socket).some((message) => message.type === 'end'), 'end 帧')
+  assert.equal(messagesOf(socket).some((message) => message.type === 'error'), false)
+})
+
+test('搜索 seen 由升级后的消息补发，不进入查询串', async (t) => {
+  const mock = await createMockHost()
+  const socket = fakeSocket()
+  t.after(async () => {
+    socket.emit('close')
+    await mock.close()
+  })
+  const upgrade = createReadonlyStreamUpgradeForOrigin(
+    { getHost: (id) => (id === 'h1' ? mock.host() : null) },
+    { requestTimeoutMs: 3000 },
+  )
+  await upgrade(
+    request('/stream?hostId=h1&endpoint=session/searchStream&query=hello&seen=deferred'),
+    socket,
+    null,
+  )
+  assert.match(String(socket.state.writes[0]), /^HTTP\/1\.1 101/)
+  assert.equal(mock.calls.open, undefined, '收到 seen 消息前不应打开远端流')
+  socket.emit('data', encodeFrame(OPCODE_TEXT, Buffer.from(JSON.stringify({ type: 'seen', seen: ['s1', 's2'] }))))
+  await waitFor(() => mock.calls.open !== undefined, '远端搜索流打开')
+  assert.equal(mock.calls.open.endpoint, 'session/searchStream')
+  assert.deepEqual(mock.calls.open.payload.args, { request: { query: 'hello', seen: ['s1', 's2'] } })
+})
 
 test('拒绝非回环请求，不进入流代理', async () => {
   const upgrade = upgradeOf()

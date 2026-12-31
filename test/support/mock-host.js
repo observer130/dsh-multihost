@@ -3,7 +3,7 @@
  *
  * 只实现插件真正调用的几层：
  *   GET  /                     → 带 dsh 标记的页面（probePage）
- *   GET  /connect?token=       → 303 + Set-Cookie（exchangeCookie）
+ *   GET  /connect?token=       → 302 + Set-Cookie（exchangeCookie）
  *   POST /api/<endpoint>       → 网关信封 `{ result: { ok, value } }`
  *   POST /timeline/<method>    → Connection 命名通道信封 `{ type, rpcId, method, payload }`
  *                                 → `{ type: 'server-response', rpcId, result }`
@@ -84,10 +84,13 @@ export function sessionItem({ id = 's1', title = '会话', cwd = '/work/a', upda
  * @param {string} [options.token] 合法启动令牌。
  * @param {Array<object>} [options.items] `session/list` 返回的 items。
  * @param {Array<object>} [options.workspaces] baseline 的注册工作区。
+ * @param {Array<object>} [options.environments] baseline 的工作区环境。
  * @param {string[]} [options.archivedSessionIds]
  * @param {string[]} [options.pinnedSessionIds]
  * @param {number} [options.asOfSeq] `session/projections` 的 asOfSeq，默认 120。
  * @param {boolean} [options.baselineError] mux 首帧改发 error 帧。
+ * @param {boolean} [options.streamEnd] 普通流首帧之后发正常结束帧 `{ type: 'end' }`。
+ * @param {boolean} [options.changesEnd] `workspaceFiles/changes` 的 change 帧之后发正常结束帧。
  * @param {boolean} [options.compatError] `models/catalog` 返回 gateway 错误。
  * @param {boolean} [options.rejectApi] `/api/*` 一律 403。
  * @param {string} [options.pageBody] `/` 的响应体，默认带 dsh 字样。
@@ -168,7 +171,7 @@ export async function createMockHost(options = {}) {
       if (handled) return
     }
 
-    // 1) 探活页面：必须带 dsh 标记，否则 probePage 判定 not-dsh
+    // 1) 探活页面：必须带 dsh 标记，否则 probePage 判定端口被占用
     if (req.method === 'GET' && url.pathname === '/') {
       const body = options.pageBody ?? '<!doctype html><title>dsh</title><div>dsh web</div>'
       res.writeHead(200, {
@@ -190,7 +193,7 @@ export async function createMockHost(options = {}) {
       serial += 1
       const value = `mock-${serial}`
       issued.add(value)
-      res.writeHead(303, {
+      res.writeHead(302, {
         location: '/',
         'set-cookie': `${cookieName}=${value}; Path=/; HttpOnly; SameSite=Strict`,
       })
@@ -280,17 +283,29 @@ export async function createMockHost(options = {}) {
 
       if (endpoint === 'session/projections') {
         const sessionId = args?.request?.sessionId
+        // 联合返回；可选项模拟迁移中（无 asOfSeq）与缺失。
+        if (options.projectionsMode === 'migration') {
+          sendJson(res, 200, {
+            result: { ok: true, value: { kind: 'migration-required', values: { sessionId, title: '远端会话' } } },
+          })
+          return
+        }
+        if (options.projectionsMode === 'null') {
+          sendJson(res, 200, { result: { ok: true, value: null } })
+          return
+        }
         sendJson(res, 200, {
-          result: { ok: true, value: { asOfSeq, values: { sessionId, title: '远端会话' } } },
+          result: { ok: true, value: { kind: 'sequenced', asOfSeq, values: { sessionId, title: '远端会话' } } },
         })
         return
       }
 
-      if (endpoint === 'session/page') {
+      if (endpoint === 'session/events') {
         const request = args?.request ?? {}
         calls.pages.push(request)
         const all = recordsFor(request?.address?.sessionId ?? 's1')
-        const through = Number.isFinite(request.throughSeq) ? request.throughSeq : Number.MAX_SAFE_INTEGER
+        const hasThrough = Number.isFinite(request.throughSeq)
+        const through = hasThrough ? request.throughSeq : Number.MAX_SAFE_INTEGER
         const before = Number.isFinite(request.beforeSeq) ? request.beforeSeq : Number.MAX_SAFE_INTEGER
         const limit = Number.isFinite(request.maxMessages) ? request.maxMessages : 200
         const eligible = all.filter((record) => {
@@ -300,7 +315,10 @@ export async function createMockHost(options = {}) {
         const records = eligible.slice(-limit)
         const first = Number(records[0]?.event?.seq ?? Infinity)
         const hasMore = eligible.some((record) => Number(record?.event?.seq) < first)
-        sendJson(res, 200, { result: { ok: true, value: { records, hasMore } } })
+        const logEnd = Math.max(0, ...all.map((r) => Number(r?.event?.seq) || 0))
+        sendJson(res, 200, {
+          result: { ok: true, value: { records, hasMore, cursor: hasThrough ? through : logEnd } },
+        })
         return
       }
 
@@ -408,6 +426,16 @@ export async function createMockHost(options = {}) {
               }
             }, 30 * (index + 1))
           })
+          if (options.changesEnd === true) {
+            setTimeout(() => {
+              if (closed) return
+              try {
+                socket.write(serverFrame(0x1, JSON.stringify({ type: 'end', streamId: message.streamId })))
+              } catch {
+                /* 已断开 */
+              }
+            }, 30 * (changes.length + 1))
+          }
           continue
         }
         if (options.baselineError) {
@@ -433,6 +461,7 @@ export async function createMockHost(options = {}) {
                 type: 'baseline',
                 value: {
                   items: workspaces,
+                  environments: options.environments ?? [],
                   archivedSessionIds: options.archivedSessionIds ?? [],
                   pinnedSessionIds: options.pinnedSessionIds ?? [],
                 },
@@ -440,6 +469,16 @@ export async function createMockHost(options = {}) {
             }),
           ),
         )
+        if (options.streamEnd === true) {
+          setTimeout(() => {
+            if (closed) return
+            try {
+              socket.write(serverFrame(0x1, JSON.stringify({ type: 'end', streamId: message.streamId })))
+            } catch {
+              /* 已断开 */
+            }
+          }, 20)
+        }
       }
     }
 

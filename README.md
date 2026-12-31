@@ -18,9 +18,9 @@ Remote hosts are added and managed in Settings:
 
 | Item | Requirement |
 | --- | --- |
-| DeepSeek Harness (local) | `>=0.3.0-0 <0.4.0-0` |
+| DeepSeek Harness (local) | `>=0.4.0-0` |
 | Host form | DSH Desktop and `dsh web` |
-| Remote | dsh `>=0.3.0-0 <0.4.0-0` on a directly reachable host |
+| Remote | dsh `>=0.4.0-0` on a directly reachable host |
 
 ## Installation
 
@@ -42,10 +42,6 @@ Remote hosts are added and managed in Settings:
 2. Enter the absolute path to this repository
 3. After installation, click **Enable now**
 
-### Upgrading from dsh-peerbar
-
-The package was renamed from `dsh-peerbar` to `dsh-multihost`, and versioning restarted at 0.1.0. Plugins are indexed by package name, so an in-place upgrade is not possible: remove the old plugin on the **Plugins** page, then install this repository again. Host entries are read from `~/.dsh/dsh-peerbar.json` when the new file is absent, and saved to `~/.dsh/dsh-multihost.json` afterwards; tokens do not need to be re-entered.
-
 ## Usage
 
 1. Start dsh web on the remote host, then get its URL and access token (the string after `?token=` in the startup URL)
@@ -59,3 +55,4 @@ The package was renamed from `dsh-peerbar` to `dsh-multihost`, and versioning re
 - **Credentials are stored locally**: the token and the exchanged cookie are stored in `~/.dsh/dsh-multihost.json` (mode 0600) and are not returned in API responses. **Open in browser** is the only feature that hands the saved token to the local browser: the host composes a remote URL containing the token and opens it in the default browser
 - **Self-signed certificates**: untrusted certificates are rejected by default. For a self-signed certificate on the LAN, check **Skip certificate check (self-signed LAN only)** for that host; intranet use only.
 - **Direct connectivity required**: no relaying or NAT traversal; only same-subnet or directly reachable addresses are supported
+- **Automation tasks are local-only**: remote scheduled tasks are not listed, rescheduled, or deleted through the plugin; manage them in the remote UI

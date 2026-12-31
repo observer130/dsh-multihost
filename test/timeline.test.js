@@ -1,7 +1,7 @@
 /**
  * 时间线写通道：`/timeline/<method>` 的 Connection 命名通道信封。
  *
- * 0.3.0 时间线插件不用 `/api`，而是 `POST /timeline/edit`（`payload` 直接放在
+ * 时间线插件不用 `/api`，而是 `POST /timeline/edit`（`payload` 直接放在
  * 信封里，不是 `payload.args`）；响应是 `{ type: 'server-response', rpcId, result }`。
  * 这里锁住校验函数与 `callRemoteChannel` 的信封/错误映射；路由层转发在
  * `rpc-passthrough.test.js` 里走完整链路。
